@@ -58,4 +58,31 @@ final class EscapeTests: XCTestCase {
         XCTAssertFalse(library.isCompareActive)
         XCTAssertEqual(library.displayMode, .single)
     }
+
+    func testSpaceInTheGridOpensAQuickPreviewThatFollowsTheArrowsAndEscapeCloses() {
+        let library = model.library
+        library.toggleGrid()
+        library.gridColumns = 3
+        library.toggleQuickPreview()
+        XCTAssertTrue(library.quickPreview)
+        library.gridMove(dx: 1, dy: 0)
+        XCTAssertEqual(library.index, 1)
+        XCTAssertTrue(library.quickPreview)
+
+        model.escape()
+        XCTAssertFalse(library.quickPreview)
+        XCTAssertEqual(library.displayMode, .grid)
+        XCTAssertNotNil(library.folder)
+    }
+
+    func testQuickPreviewClosesWhenLeavingTheGrid() {
+        let library = model.library
+        library.toggleQuickPreview()
+        XCTAssertFalse(library.quickPreview, "Space in the single view is zoom, not the quick preview")
+        library.toggleGrid()
+        library.toggleQuickPreview()
+        library.toggleGrid()
+        XCTAssertEqual(library.displayMode, .single)
+        XCTAssertFalse(library.quickPreview)
+    }
 }

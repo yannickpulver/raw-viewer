@@ -150,16 +150,43 @@ final class PreloadSchedulerTests: XCTestCase {
         XCTAssertEqual(scheduler.liveTaskCount, 0)
     }
 
-    /// Fix 13: grid eviction rebuilds `thumbs200` once and keeps the live window.
+    /// Fix 13: grid eviction rebuilds `gridThumbs` once and keeps the live window.
     func testGridEvictionKeepsTheVisibleWindow() async throws {
         var files: [MediaFile] = []
         for index in 0..<3 { files.append(try jpeg("grid-\(index).jpg")) }
         scheduler.gridVisibleRange(0..<3, in: files)
         try await settle()
-        XCTAssertEqual(scheduler.thumbs200.count, 3)
+        XCTAssertEqual(scheduler.gridThumbs.count, 3)
 
         scheduler.gridVisibleRange(0..<1, in: [files[0]])
         try await settle()
-        XCTAssertEqual(Set(scheduler.thumbs200.keys), [files[0].url])
+        XCTAssertEqual(Set(scheduler.gridThumbs.keys), [files[0].url])
+    }
+
+    /// Larger grid cells load a larger tier over the smaller one; a smaller tier never
+    /// replaces it again.
+    func testGridLoadsALargerTierAndNeverDowngrades() async throws {
+        let file = try jpeg("tier.jpg")
+        scheduler.gridVisibleRange(0..<1, in: [file], size: 200)
+        try await settle()
+        let afterSmall = scheduler.gridThumbRevision
+        XCTAssertNotNil(scheduler.gridThumb(for: file.url))
+
+        scheduler.gridVisibleRange(0..<1, in: [file], size: 800)
+        try await settle()
+        XCTAssertEqual(scheduler.gridThumbRevision, afterSmall + 1)
+
+        scheduler.gridVisibleRange(0..<1, in: [file], size: 400)
+        try await settle()
+        XCTAssertEqual(scheduler.gridThumbRevision, afterSmall + 1)
+        XCTAssertEqual(scheduler.liveTaskCount, 0)
+    }
+
+    func testGridThumbnailTierCoversTheCell() {
+        XCTAssertEqual(PreviewDecoder.gridThumbnailSize(forPixels: 200), 200)
+        XCTAssertEqual(PreviewDecoder.gridThumbnailSize(forPixels: 260), 400)
+        XCTAssertEqual(PreviewDecoder.gridThumbnailSize(forPixels: 400), 400)
+        XCTAssertEqual(PreviewDecoder.gridThumbnailSize(forPixels: 900), 800)
+        XCTAssertEqual(PreviewDecoder.gridThumbnailSize(forPixels: 3000), 800)
     }
 }

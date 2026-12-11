@@ -116,7 +116,7 @@ Handled by `_handle_grid_key` (`viewer.py:2301`) before the normal table.
 | `↑` | any | selection up one row; stays put when already on the first row | `viewer.py:2311`, `grid_view.py:66` |
 | `Return` / `Enter` | any | exit grid, show the selected image | `viewer.py:2313` |
 | `Esc` | any | exit grid (does **not** close the folder) | `viewer.py:2313` |
-| `Space` | none | consumed, does nothing | `viewer.py:2315` |
+| `Space` | none | Mac app: toggles the quick preview, the current file large above the dimmed grid. Arrows keep moving underneath and the preview follows; `Esc` or a click on the backdrop closes it, a click on the photo opens the single view. Python app: consumed, does nothing | `viewer.py:2315` |
 | `C` | none | consumed, does nothing | `viewer.py:2315` |
 | `S` | Cmd or Ctrl | consumed, does nothing (filmstrip is hidden in grid) | `viewer.py:2317` |
 

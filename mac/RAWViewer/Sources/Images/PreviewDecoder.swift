@@ -14,6 +14,13 @@ public struct PreviewDecoder: Sendable {
     public static let filmstripThumbnailSize = 80
     /// Grid thumbnail size. Spec 04 §1.
     public static let gridThumbnailSize = 200
+    /// Mac app addition: larger grid cells (size slider, Retina) load a larger tier.
+    public static let gridThumbnailSizes = [200, 400, 800]
+
+    /// The smallest tier that covers a cell `pixels` wide, allowing a slight upscale.
+    public static func gridThumbnailSize(forPixels pixels: Int) -> Int {
+        gridThumbnailSizes.first { Double($0) >= Double(pixels) * 0.8 } ?? gridThumbnailSizes.last!
+    }
     /// Below this width an embedded RAW preview is considered too small to be the final image.
     public static let smallPreviewWidth = 1280
 

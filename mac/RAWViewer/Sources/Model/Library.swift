@@ -23,7 +23,11 @@ public final class Library {
 
     public private(set) var folder: URL?
     public private(set) var viewMode: ViewMode = .raw
-    public private(set) var displayMode: DisplayMode = .single
+    public private(set) var displayMode: DisplayMode = .single {
+        didSet { if displayMode != .grid { quickPreview = false } }
+    }
+    /// `Space` in the grid: the current file large above the grid. Mac app addition.
+    public private(set) var quickPreview = false
     public private(set) var modeStates = Library.emptyModeStates
     /// Shared across all modes and keyed by URL (deliberate deviation from spec 03 §9,
     /// where ratings were keyed by index into the per-mode unfiltered list).
@@ -71,6 +75,20 @@ public final class Library {
 
     /// Column count of the grid, set by the UI on layout so `gridMove` can use `GridLayout`.
     public var gridColumns: Int = 1
+    /// Drawn cell edge in device pixels, set by the UI on layout: picks the thumbnail tier.
+    public var gridCellPixels: Int = PreviewDecoder.gridThumbnailSize
+    /// Smallest cell edge of the grid in points, from the sidebar's size slider. Persisted.
+    public private(set) var gridCellSize: Int { didSet { preferences.gridCellSize = gridCellSize } }
+    public static let gridCellSizeRange = 100...400
+
+    public func setGridCellSize(_ size: Int) {
+        let clamped = Self.clampGridCellSize(size)
+        if clamped != gridCellSize { gridCellSize = clamped }
+    }
+
+    static func clampGridCellSize(_ size: Int) -> Int {
+        min(gridCellSizeRange.upperBound, max(gridCellSizeRange.lowerBound, size))
+    }
 
     public let scheduler: PreloadScheduler
     public let faceIndex: FaceIndex
@@ -170,6 +188,7 @@ public final class Library {
         self.showFaces = preferences.showFaces
         self.faceDetection = preferences.faceDetection
         self.groupScenes = preferences.groupScenes
+        self.gridCellSize = Self.clampGridCellSize(preferences.gridCellSize)
         recents.importLegacyIfNeeded(preferences: preferences)
         self.scheduler.onRatingDiscovered = { [weak self] url, rating in
             guard let self, self.ratings[url] == nil else { return }
@@ -470,7 +489,24 @@ public final class Library {
         state.index = target
         state.selectOnly(index: target)
         selectionRevision &+= 1
-        // Spec 02 §2: grid arrow navigation deliberately does not preload previews.
+        // Spec 02 §2: grid arrow navigation deliberately does not preload previews; the quick
+        // preview only needs the file it shows.
+        if quickPreview { scheduler.setCurrent(currentFile) }
+    }
+
+    /// `Space` in the grid: show the current file large above the grid, or hide it again.
+    public func toggleQuickPreview() {
+        guard displayMode == .grid, currentFile != nil || quickPreview else { return }
+        quickPreview.toggle()
+        if quickPreview { scheduler.setCurrent(currentFile) }
+    }
+
+    /// Returns `true` when the quick preview was open, so `Escape` knows it consumed the key.
+    @discardableResult
+    public func closeQuickPreview() -> Bool {
+        guard quickPreview else { return false }
+        quickPreview = false
+        return true
     }
 
     // MARK: - Multi-select (mac app addition, no Python-app equivalent)
@@ -542,7 +578,8 @@ public final class Library {
     }
 
     public func gridVisibleRange(_ range: Range<Int>) {
-        scheduler.gridVisibleRange(range, in: files)
+        scheduler.gridVisibleRange(range, in: files,
+                                   size: PreviewDecoder.gridThumbnailSize(forPixels: gridCellPixels))
     }
 
     public func restartBackgroundSweep() {

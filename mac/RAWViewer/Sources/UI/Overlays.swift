@@ -209,6 +209,7 @@ struct HelpOverlay: View {
             Shortcut(keys: "⇧S", label: "Group by scene (and stacks)"),
             Shortcut(keys: "K", label: "Expand / collapse stack"),
             Shortcut(keys: "Space", label: "Play / pause video, zoom 2×"),
+            Shortcut(keys: "Space", label: "Quick preview (grid)"),
             Shortcut(keys: "R", label: "Rotate 90°"),
             Shortcut(keys: "C", label: "Compare with pinned image"),
             Shortcut(keys: "V", label: "Duel: ← → keep one, ↓ both"),

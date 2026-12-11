@@ -23,7 +23,10 @@ public final class PreloadScheduler {
     // MARK: Observable outputs
 
     public private(set) var thumbs80: [URL: CGImage] = [:]
-    public private(set) var thumbs200: [URL: CGImage] = [:]
+    public private(set) var gridThumbs: [URL: CGImage] = [:]
+    /// Bumped whenever a grid thumbnail lands or is replaced by a larger tier; the count of
+    /// `gridThumbs` alone misses replacements.
+    public private(set) var gridThumbRevision: Int = 0
     /// Bumped whenever a preview lands, so `preview(for:)` participates in observation.
     public private(set) var previewRevision: Int = 0
     public private(set) var loadedThumbCount: Int = 0
@@ -47,6 +50,8 @@ public final class PreloadScheduler {
     private var nextTaskID = 0
     private var currentKey: TaskKey?
     private var thumbAttempted: Set<URL> = []
+    /// The tier each entry of `gridThumbs` was decoded at.
+    private var gridThumbTiers: [URL: Int] = [:]
     /// Keys whose decode already failed once — re-queuing them only burns the thumb gate.
     private var thumbFailed: Set<TaskKey> = []
 
@@ -76,7 +81,7 @@ public final class PreloadScheduler {
     }
 
     public func thumb80(for url: URL) -> CGImage? { thumbs80[url] }
-    public func thumb200(for url: URL) -> CGImage? { thumbs200[url] }
+    public func gridThumb(for url: URL) -> CGImage? { gridThumbs[url] }
 
     /// "Loading: N%" fraction. Failed thumbnails count as loaded so it can reach 100 %.
     public var progressFraction: Double {
@@ -120,7 +125,8 @@ public final class PreloadScheduler {
         thumbAttempted.removeAll()
         thumbFailed.removeAll()
         thumbs80.removeAll()
-        thumbs200.removeAll()
+        gridThumbs.removeAll()
+        gridThumbTiers.removeAll()
     }
 
     /// Everything cancels on folder close.
@@ -129,7 +135,8 @@ public final class PreloadScheduler {
         previews.clear()
         previewRevision &+= 1
         thumbs80.removeAll()
-        thumbs200.removeAll()
+        gridThumbs.removeAll()
+        gridThumbTiers.removeAll()
         thumbAttempted.removeAll()
         thumbFailed.removeAll()
         totalFileCount = 0
@@ -261,27 +268,33 @@ public final class PreloadScheduler {
         }
     }
 
-    /// Grid: load visible ±10, evict grid thumbnails more than 100 indices outside that range.
-    public func gridVisibleRange(_ range: Range<Int>, in files: [MediaFile]) {
+    /// Grid: load visible ±10 at `size` (a `PreviewDecoder.gridThumbnailSizes` tier), evict
+    /// grid thumbnails more than 100 indices outside that range (30 at the largest tier).
+    public func gridVisibleRange(_ range: Range<Int>, in files: [MediaFile],
+                                 size: Int = PreviewDecoder.gridThumbnailSize) {
         let first = max(0, range.lowerBound - 10)
         let last = min(files.count, range.upperBound + 10)
         guard first < last else { return }
         for index in first..<last {
-            loadThumbnail(files[index], size: PreviewDecoder.gridThumbnailSize)
+            loadThumbnail(files[index], size: size)
         }
-        let keepFirst = max(0, first - 100)
-        let keepLast = min(files.count, last + 100)
+        let margin = size >= 800 ? 30 : 100
+        let keepFirst = max(0, first - margin)
+        let keepLast = min(files.count, last + margin)
         let keep = Set(files[keepFirst..<keepLast].map(\.url))
-        // One rebuild rather than a mutation per evicted key: `thumbs200` is `@Observable`, so
+        // One rebuild rather than a mutation per evicted key: `gridThumbs` is `@Observable`, so
         // per-key removal churns both the dictionary's storage and every observer.
-        if thumbs200.contains(where: { !keep.contains($0.key) }) {
-            thumbs200 = thumbs200.filter { keep.contains($0.key) }
+        if gridThumbs.contains(where: { !keep.contains($0.key) }) {
+            gridThumbs = gridThumbs.filter { keep.contains($0.key) }
+            gridThumbTiers = gridThumbTiers.filter { keep.contains($0.key) }
         }
     }
 
     private func loadThumbnail(_ file: MediaFile, size: Int) {
         if size == PreviewDecoder.filmstripThumbnailSize, thumbs80[file.url] != nil { return }
-        if size == PreviewDecoder.gridThumbnailSize, thumbs200[file.url] != nil { return }
+        let isGrid = size != PreviewDecoder.filmstripThumbnailSize
+        // A tier at least this large is already there.
+        if isGrid, let tier = gridThumbTiers[file.url], tier >= size { return }
         let key = TaskKey(url: file.url, size: size)
         guard tasks[key] == nil else { return }
         // A decode that already failed will fail again; re-queuing it only starves the gate.
@@ -292,6 +305,7 @@ public final class PreloadScheduler {
         let gate = thumbGate
         let wantsRating = size == PreviewDecoder.filmstripThumbnailSize
             || size == PreviewDecoder.gridThumbnailSize
+            || (isGrid && gridThumbTiers[file.url] == nil)
 
         let id = newTaskID()
         let task = Task { [weak self] in
@@ -309,8 +323,13 @@ public final class PreloadScheduler {
             self.clearTask(key, id: id)
             if let rating = result.rating { self.onRatingDiscovered?(file.url, rating) }
             if let image = result.image {
-                if size == PreviewDecoder.gridThumbnailSize {
-                    self.thumbs200[file.url] = image
+                if isGrid {
+                    // A smaller tier finishing late never replaces a larger one.
+                    if (self.gridThumbTiers[file.url] ?? 0) < size {
+                        self.gridThumbs[file.url] = image
+                        self.gridThumbTiers[file.url] = size
+                        self.gridThumbRevision &+= 1
+                    }
                 } else {
                     self.thumbs80[file.url] = image
                 }

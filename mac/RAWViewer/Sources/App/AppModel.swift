@@ -115,6 +115,7 @@ public final class AppModel {
     func escape() {
         if showHelp { showHelp = false; return }
         if showStats { showStats = false; return }
+        if library.closeQuickPreview() { return }
         if library.clearMultiSelection() { return }
         if library.displayMode == .duel { library.toggleDuel(); return }
         if library.isCompareActive { library.exitCompare(); return }
@@ -241,7 +242,7 @@ public final class AppModel {
             case KeyCode.down: library.gridMove(dx: 0, dy: 1); return true
             case KeyCode.up: library.gridMove(dx: 0, dy: -1); return true
             case KeyCode.ret, KeyCode.enter: library.toggleGrid(); return true
-            case KeyCode.space where bare: return true
+            case KeyCode.space where bare: library.toggleQuickPreview(); return true
             default: break
             }
             if characters == "c", bare { return true }
