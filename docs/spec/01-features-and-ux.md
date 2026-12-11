@@ -957,6 +957,39 @@ installed, and no error feedback if the `open` call fails. Note: likely
 unintended at this scale, but it is the documented shortcut ("Open all in
 Lightroom" in the help overlay).
 
+### Mac app addition: the Lightroom collection "raw-viewer"
+
+`P` marks the current photo for the Lightroom Classic collection `raw-viewer`,
+or unmarks it. Same target as `X` (the left pane while compare focuses it), no
+auto-advance, and a collapsed stack's cover marks every frame of the stack.
+Videos are not marked. A mark is not a rating and never touches the sidecar.
+
+- Marked photos carry a blue `Lr` pill in the top-left corner of their grid and
+  filmstrip cell; the photo card has an `Lr` toggle next to the reject button.
+- Snackbar `Marked for Lightroom “raw-viewer”` / `Unmarked for Lightroom
+  “raw-viewer”`, or `Failed to save the Lightroom mark` (4 s).
+- The marks live in `lightroom-marks.tsv` (spec 07). `LightroomSync` writes
+  them straight into the catalog Lightroom opens on start (`libraryToLoad20` in
+  `com.adobe.LightroomClassicCC7`), on app launch, after every `P` and when
+  Lightroom quits. It adds newly marked photos to the top-level collection
+  `raw-viewer` (created when missing) and takes out photos whose mark was
+  removed. A photo removed from the collection inside Lightroom is not added
+  again (`lightroom-synced.tsv` remembers what was added).
+- Nothing is written while Lightroom has the catalog open (`<catalog>.lock`);
+  after a mark the snackbar says it goes in when Lightroom quits.
+- Before writing: a daily backup `<catalog>.before-raw-viewer-YYYYMMDD.lrcat`
+  next to the catalog (an APFS clone, the last three kept), and a check that
+  the tables and columns look like Lightroom Classic 15's. Rows are written
+  exactly like Lightroom writes them, value types included: a REAL written as
+  TEXT (`Adobe_entityIDCounter`, `systemOnly`) makes Lightroom report the
+  catalog as corrupt and offer a repair. The catalog runs in WAL mode; the
+  connection turns persistent WAL off so no `-wal` / `-shm` files stay behind.
+- Photos are matched by file name plus capture time (local, to the second), not
+  by path, because shoots usually move (Desktop → SSD) between culling and
+  import. Virtual copies are skipped, and so is a name+time that matches more
+  than one photo. A mark whose photo is not imported yet stays pending until a
+  later sync finds it.
+
 ## 23. Move rejected
 
 `Cmd+Backspace` (`viewer.py:2442`). See `05` for the file operations. UX:

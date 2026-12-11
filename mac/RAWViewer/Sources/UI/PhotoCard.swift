@@ -29,7 +29,9 @@ struct PhotoCard: View {
             }
             RatingPicker(rating: library.rating(for: file.url),
                          rate: { library.rate($0) },
-                         reject: { library.toggleReject() })
+                         reject: { library.toggleReject() },
+                         lightroom: isVideo ? nil : library.isMarkedForLightroom(file.url),
+                         toggleLightroom: { library.toggleLightroomMark() })
                 // The duel decides ratings itself and swallows the rating keys too.
                 .disabled(library.displayMode == .duel)
         }
@@ -180,6 +182,9 @@ private struct RatingPicker: View {
     let rating: Int
     let rate: (Int) -> Void
     let reject: () -> Void
+    /// `nil` for videos, which Lightroom marks do not cover.
+    let lightroom: Bool?
+    let toggleLightroom: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
@@ -193,6 +198,20 @@ private struct RatingPicker: View {
                 .help("\(stars) star\(stars == 1 ? "" : "s") (\(stars))")
             }
             Spacer(minLength: 0)
+            if let lightroom {
+                Button(action: toggleLightroom) {
+                    Text("Lr")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(lightroom ? Color.white : Color.white.opacity(0.45))
+                        .frame(width: 22, height: 18)
+                        .background(lightroom ? Color(nsColor: LightroomBadge.blue) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 3))
+                        .overlay(RoundedRectangle(cornerRadius: 3)
+                            .stroke(lightroom ? Color.clear : Color.white.opacity(0.45), lineWidth: 1))
+                        .contentShape(Rectangle())
+                }
+                .help("Mark for the Lightroom collection \u{201C}raw-viewer\u{201D} (P)")
+            }
             let rejected = rating == Rating.rejected
             Button(action: reject) {
                 Image(systemName: rejected ? "xmark.circle.fill" : "xmark.circle")

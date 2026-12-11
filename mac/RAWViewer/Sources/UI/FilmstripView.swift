@@ -24,6 +24,8 @@ struct FilmstripModel {
     var thumb: (URL) -> CGImage?
     /// See `GridModel.stackSize`.
     var stackSize: (URL) -> Int
+    /// See `GridModel.isMarkedForLightroom`.
+    var isMarkedForLightroom: (URL) -> Bool = { _ in false }
 }
 
 /// Always-on 18 px horizontal scroller drawn to spec 01 §3: `#777` pill handle (radius 5,
@@ -156,6 +158,7 @@ final class FilmstripContentView: NSView {
             }
 
             StackBadge.draw(count: model.stackSize(file.url), cellX: x, cellY: y, side: cell, compact: true)
+            if model.isMarkedForLightroom(file.url) { LightroomBadge.draw(cellX: x, cellY: y, compact: true) }
 
             let rating = model.ratings[file.url] ?? 0
             if rating > 0 {

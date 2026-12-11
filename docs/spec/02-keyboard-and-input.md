@@ -66,6 +66,7 @@ Consequence of exact matching: adding an extra modifier disables a binding.
 | `T` | any | — | toggle the shoot stats overlay | `viewer.py:2421` |
 | `Backspace` | Cmd or Ctrl | — | move rejected files to `_rejected/` | `viewer.py:2423` |
 | `G` | none | — | toggle grid view | `viewer.py:2426` |
+| `P` | none | files loaded | Mac app addition: mark / unmark for the Lightroom collection `raw-viewer`, no advance (spec 01 §22 addendum) | — |
 
 Mac app additions, no Python-app equivalent: `0` with `Opt+Cmd` sets the
 rating filter to "unrated only" (see spec 01 §13); `M` with `Shift+Cmd` opens

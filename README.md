@@ -33,6 +33,7 @@ Or grab the latest build from the [Releases](https://github.com/yannickpulver/ra
 - Duel: two frames of a scene side by side with shared zoom; keep one or both until the scene's best get 2★ (`Cmd+1`, then `V`)
 - Rate on your phone: the app serves a page over [Tailscale](https://tailscale.com); open it on any device in your tailnet, pick a recent folder and swipe through it (start screen or Settings → Rate on Phone)
 - DaVinci Resolve export with rating metadata
+- Lightroom collection: `P` marks a photo as one to post or edit later; whenever Lightroom Classic is closed, the app writes every marked photo into the collection `raw-viewer` of your catalog (with a daily backup), also after the shoot moved and was imported later
 - Auto-updates: new releases are offered in the app and installed with one click
 
 ## Development
