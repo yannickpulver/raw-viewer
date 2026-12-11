@@ -24,7 +24,7 @@ struct GridModel {
     /// pass would go stale between clicks within the same body (cmd-click then immediately
     /// right-click the same cell) — both need to see the same live selection.
     var selectedURLs: () -> [URL]
-    var thumb200: (URL) -> CGImage?
+    var gridThumb: (URL) -> CGImage?
     var thumb80: (URL) -> CGImage?
     /// Frames behind a collapsed stack's cover (`Library.collapsedStackSize`), 0 otherwise.
     var stackSize: (URL) -> Int
@@ -122,7 +122,7 @@ final class GridCanvasView: NSView {
             context.setFillColor(NSColor(white: 40.0 / 255.0, alpha: 1).cgColor)
             context.fill(CGRect(x: x, y: y, width: side, height: side))
 
-            if let image = model.thumb200(file.url) ?? model.thumb80(file.url) {
+            if let image = model.gridThumb(file.url) ?? model.thumb80(file.url) {
                 let iw = CGFloat(image.width), ih = CGFloat(image.height)
                 let scale = min(side / iw, side / ih)
                 let w = iw * scale, h = ih * scale
@@ -278,7 +278,8 @@ struct GridView: NSViewRepresentable {
     var model: GridModel
     var onClick: (Int, NSEvent.ModifierFlags) -> Void
     var onActivate: (Int) -> Void
-    var onLayout: (Int) -> Void
+    /// Columns and the drawn cell edge in device pixels.
+    var onLayout: (_ columns: Int, _ cellPixels: Int) -> Void
     var onVisibleRange: (Range<Int>) -> Void
 
     final class Coordinator: NSObject {
@@ -292,6 +293,7 @@ struct GridView: NSViewRepresentable {
         var lastSelectionRevision = -1
         var lastDayJump = -1
         var lastCellSize = -1
+        var lastThumbTier = -1
         var pushedInitialRange = false
 
         @objc func boundsChanged(_ note: Notification) {
@@ -411,7 +413,15 @@ struct GridView: NSViewRepresentable {
             coordinator.pushedInitialRange = true
             coordinator.schedule(visible: scroll.contentView.documentVisibleRect)
         }
-        DispatchQueue.main.async { onLayout(columns) }
+        let cellPixels = Int(CGFloat(cell) * (scroll.window?.backingScaleFactor ?? 2))
+        DispatchQueue.main.async { onLayout(columns, cellPixels) }
+        // A larger tier is due: reload the visible cells once the new size has reached the
+        // library (the debounce runs after `onLayout`).
+        let tier = PreviewDecoder.gridThumbnailSize(forPixels: cellPixels)
+        if laidOut, coordinator.lastThumbTier != tier {
+            coordinator.lastThumbTier = tier
+            coordinator.schedule(visible: scroll.contentView.documentVisibleRect)
+        }
     }
 
     /// The part of the grid not under the toolbar: the scroll view runs underneath it, so its

@@ -75,6 +75,8 @@ public final class Library {
 
     /// Column count of the grid, set by the UI on layout so `gridMove` can use `GridLayout`.
     public var gridColumns: Int = 1
+    /// Drawn cell edge in device pixels, set by the UI on layout: picks the thumbnail tier.
+    public var gridCellPixels: Int = PreviewDecoder.gridThumbnailSize
     /// Smallest cell edge of the grid in points, from the sidebar's size slider. Persisted.
     public private(set) var gridCellSize: Int { didSet { preferences.gridCellSize = gridCellSize } }
     public static let gridCellSizeRange = 100...400
@@ -576,7 +578,8 @@ public final class Library {
     }
 
     public func gridVisibleRange(_ range: Range<Int>) {
-        scheduler.gridVisibleRange(range, in: files)
+        scheduler.gridVisibleRange(range, in: files,
+                                   size: PreviewDecoder.gridThumbnailSize(forPixels: gridCellPixels))
     }
 
     public func restartBackgroundSweep() {

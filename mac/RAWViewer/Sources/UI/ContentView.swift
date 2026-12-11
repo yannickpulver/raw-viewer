@@ -12,7 +12,7 @@ struct ContentView: View {
         let index = library.index
         let ratings = library.ratings
         let scheduler = library.scheduler
-        let thumbRevision = scheduler.thumbs80.count &+ scheduler.thumbs200.count &+ scheduler.previewRevision
+        let thumbRevision = scheduler.thumbs80.count &+ scheduler.gridThumbRevision &+ scheduler.previewRevision
         let showFilmstrip = !files.isEmpty && library.filmstripVisible && library.displayMode != .grid
 
         VStack(spacing: 0) {
@@ -159,20 +159,21 @@ struct ContentView: View {
                              days: library.days,
                              groups: library.state.gridGroups,
                              dayJumpRevision: library.dayJumpRevision,
-                             thumbRevision: scheduler.thumbs80.count &+ scheduler.thumbs200.count,
+                             thumbRevision: scheduler.thumbs80.count &+ scheduler.gridThumbRevision,
                              ratingsRevision: library.ratingsRevision,
                              isSelected: { library.isSelected(index: $0) },
                              selectionRevision: library.selectionRevision,
                              selectedURLs: { library.selectedFiles.map(\.url) },
-                             thumb200: { scheduler.thumb200(for: $0) },
+                             gridThumb: { scheduler.gridThumb(for: $0) },
                              thumb80: { scheduler.thumb80(for: $0) },
                              stackSize: { library.collapsedStackSize($0) },
                              isMarkedForLightroom: { library.isMarkedForLightroom($0) },
                              cellSize: library.gridCellSize),
             onClick: { index, modifiers in library.click(index: index, modifiers: modifiers) },
             onActivate: { library.select(index: $0); library.toggleGrid() },
-            onLayout: { columns in
+            onLayout: { columns, cellPixels in
                 if library.gridColumns != columns { library.gridColumns = columns }
+                if library.gridCellPixels != cellPixels { library.gridCellPixels = cellPixels }
             },
             onVisibleRange: { library.gridVisibleRange($0) })
         .background(Theme.stripBackground)
@@ -277,7 +278,7 @@ private struct QuickPreview: View {
 
     var body: some View {
         let scheduler = library.scheduler
-        let image = scheduler.preview(for: file.url) ?? scheduler.thumb200(for: file.url)
+        let image = scheduler.preview(for: file.url) ?? scheduler.gridThumb(for: file.url)
             ?? scheduler.thumb80(for: file.url)
         ZStack {
             Color.black.opacity(0.8)

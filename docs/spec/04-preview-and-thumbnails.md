@@ -12,7 +12,7 @@ preload machinery in `viewer.py`.
 | RAW preview long-edge cap | 2560 px | `extract_preview` | `preview.py:114` |
 | JPEG preview long-edge cap | 2560 px | `load_jpeg_preview` default | `preview.py:322` |
 | Filmstrip thumbnail size | 80 px | `FilmstripContent.THUMB_SIZE` | `viewer.py:222` |
-| Grid thumbnail size | 200 px | `grid_view.CELL` | `grid_view.py:9` |
+| Grid thumbnail size | 200 px. Mac app: 200, 400 or 800 px, the smallest tier covering 80 % of the drawn cell in device pixels (`PreviewDecoder.gridThumbnailSize(forPixels:)`); a smaller tier never replaces a larger one, and at 800 px the grid keeps only ±30 indices beyond the visible window | `grid_view.CELL` | `grid_view.py:9` |
 | Thumbnail JPEG quality | 85 | all `*_thumbnail_bytes` | `preview.py:240`, `:357`, `:396` |
 | ICC re-encode JPEG quality | 95 | `_convert_icc_to_srgb` | `preview.py:280` |
 | Small-preview threshold | 640 px width | `MIN_PREVIEW_WIDTH`, **unused** | `preview.py:128` |
