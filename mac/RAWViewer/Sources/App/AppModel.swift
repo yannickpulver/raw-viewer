@@ -41,9 +41,18 @@ public final class AppModel {
 
     /// The app uses `shared`; tests pass a `Library` with temporary stores.
     init(library: Library? = nil) {
-        let library = library ?? Library()
-        self.library = library
-        self.remote = RemoteRating(library: library)
+        // Never touch the real Lightroom catalog while the app only hosts the unit tests.
+        let hostsTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let resolved: Library
+        if let library {
+            resolved = library
+        } else if hostsTests {
+            resolved = Library()
+        } else {
+            resolved = Library(lightroomCatalog: { LightroomCatalog.currentCatalogURL() })
+        }
+        self.library = resolved
+        self.remote = RemoteRating(library: resolved)
     }
 
     var filesLoaded: Bool { !library.files.isEmpty }
@@ -284,6 +293,7 @@ public final class AppModel {
             case "v": library.toggleDuel(); return true
             case "u": library.toggleUnviewed(); return true
             case "k": if filesLoaded { library.toggleStack() }; return true
+            case "p": if filesLoaded { library.toggleLightroomMark() }; return true
             default: break
             }
         }

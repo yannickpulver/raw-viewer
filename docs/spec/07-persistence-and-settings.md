@@ -32,6 +32,9 @@ addition rather than a port.
 | 6 | `<image>.xmp` next to each rated file | XMP (see `05`) | `rating.write_rating` (`rating.py:41`) | `rating.read_rating` (`rating.py:24`) |
 | 7 | `com.apple.metadata:_kMDItemUserTags` xattr on JPEG/video files | binary plist | `rating.set_green_tag` (`rating.py:106`) | `rating.read_finder_tags` (`rating.py:86`) |
 | 8 | `<folder>/_rejected/<relative path>` | moved files | `move_rejected.move_to_rejected` (`move_rejected.py:31`) | — |
+| 9 | `~/Library/Application Support/RAW Viewer/lightroom-marks.tsv` (Mac app addition) | tab-separated: file name, capture time `yyyy-MM-ddTHH:mm:ss` (local), path; `#` comments | `LightroomMarks.set` on `P` | `LightroomMarks.marked(in:)` on folder open; `LightroomSync` |
+| 10 | `~/Library/Application Support/RAW Viewer/lightroom-synced.tsv` (Mac app addition) | tab-separated: `name@time` key, Lightroom image id | `LightroomSync` after each sync | `LightroomSync` |
+| 11 | the Lightroom Classic catalog (`libraryToLoad20`), plus `<catalog>.before-raw-viewer-YYYYMMDD.lrcat` next to it (Mac app addition) | SQLite | `LightroomCatalog.sync`, only while Lightroom has it closed (spec 01 §22 addendum) | Lightroom |
 
 The Homebrew cask's `zap` stanza lists
 `~/Library/Preferences/com.yannickpulver.raw-viewer.plist` and

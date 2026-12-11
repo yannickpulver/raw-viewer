@@ -195,6 +195,7 @@ struct HelpOverlay: View {
         Section(title: "Rate & Filter", items: [
             Shortcut(keys: "0–5", label: "Rate current image"),
             Shortcut(keys: "X", label: "Reject (toggle)"),
+            Shortcut(keys: "P", label: "Mark for Lightroom \u{201C}raw-viewer\u{201D}"),
             Shortcut(keys: "⌘0–5", label: "Filter by rating"),
             Shortcut(keys: "⌥⌘0", label: "Filter unrated"),
             Shortcut(keys: "U", label: "Unviewed only"),

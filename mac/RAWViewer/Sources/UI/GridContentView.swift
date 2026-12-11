@@ -28,6 +28,8 @@ struct GridModel {
     var thumb80: (URL) -> CGImage?
     /// Frames behind a collapsed stack's cover (`Library.collapsedStackSize`), 0 otherwise.
     var stackSize: (URL) -> Int
+    /// Marked with `P` for the Lightroom collection. Changes bump `ratingsRevision`.
+    var isMarkedForLightroom: (URL) -> Bool = { _ in false }
 }
 
 /// The `⧉ 3` pill in the top-right corner of a collapsed stack's cover.
@@ -56,6 +58,25 @@ enum StackBadge {
                                 width: symbolSize.width, height: symbolSize.height),
                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         text.draw(at: NSPoint(x: pill.minX + padding + symbolSize.width + 3, y: pill.midY - textSize.height / 2))
+    }
+}
+
+/// Top-left `Lr` pill on a photo marked with `P` for the Lightroom collection "raw-viewer".
+enum LightroomBadge {
+    static let blue = NSColor(red: 49.0 / 255.0, green: 168.0 / 255.0, blue: 1, alpha: 1)
+
+    static func draw(cellX: CGFloat, cellY: CGFloat, compact: Bool) {
+        let text = NSAttributedString(string: "Lr", attributes: [
+            .font: NSFont.systemFont(ofSize: compact ? 8 : 10, weight: .bold),
+            .foregroundColor: NSColor.white,
+        ])
+        let size = text.size()
+        let height = (compact ? 12 : 16) as CGFloat
+        let inset = (compact ? 3 : 6) as CGFloat
+        let pill = NSRect(x: cellX + inset, y: cellY + inset, width: size.width + (compact ? 6 : 10), height: height)
+        blue.setFill()
+        NSBezierPath(roundedRect: pill, xRadius: 3, yRadius: 3).fill()
+        text.draw(at: NSPoint(x: pill.midX - size.width / 2, y: pill.midY - size.height / 2))
     }
 }
 
@@ -126,6 +147,7 @@ final class GridCanvasView: NSView {
             }
 
             StackBadge.draw(count: model.stackSize(file.url), cellX: x, cellY: y, side: side, compact: false)
+            if model.isMarkedForLightroom(file.url) { LightroomBadge.draw(cellX: x, cellY: y, compact: false) }
 
             let rating = model.ratings[file.url] ?? 0
             if rating > 0 {

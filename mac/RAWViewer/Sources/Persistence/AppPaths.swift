@@ -23,6 +23,8 @@ public enum AppPaths {
     public static var folderSummariesFile: URL { applicationSupportDirectory.appendingPathComponent("folder_summaries.json") }
     public static var picksDirectory: URL { applicationSupportDirectory.appendingPathComponent("picks", isDirectory: true) }
     public static var viewedDirectory: URL { applicationSupportDirectory.appendingPathComponent("viewed", isDirectory: true) }
+    /// The `P` marks, written into the Lightroom catalog by `LightroomSync`.
+    public static var lightroomMarksFile: URL { applicationSupportDirectory.appendingPathComponent("lightroom-marks.tsv") }
 
     /// Legacy Python locations, imported once on first launch. Spec 07 §11.
     public static var legacyCacheDirectory: URL {

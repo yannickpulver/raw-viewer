@@ -34,6 +34,9 @@ public final class Library {
     /// Bumped on every multi-selection mutation. Like `ratingsRevision`, a closure stored in a
     /// view model struct is invisible to change detection, so grid/filmstrip repaint on this.
     public private(set) var selectionRevision: Int = 0
+    /// Files of the open folder marked with `P` for the Lightroom collection "raw-viewer".
+    /// Repaints ride on `ratingsRevision`, like the rating badges.
+    public private(set) var lightroomMarked: Set<URL> = []
 
     public private(set) var pinnedFile: MediaFile?
     public var focusedPane: ComparePane = .right
@@ -81,6 +84,9 @@ public final class Library {
     private let summaryStore: FolderSummaryStore
     private let picks: FolderPicks
     private let viewedStore: ViewedStore
+    private let lightroomMarks: LightroomMarks
+    /// `nil` when constructed without a catalog lookup (tests): marks are kept, never written.
+    public let lightroomSync: LightroomSync?
 
     private var scanTask: Task<Void, Never>?
     /// Bumped on every `openFolder` / `closeFolder`; a scan task only mutates state while its
@@ -146,12 +152,16 @@ public final class Library {
                 summaryStore: FolderSummaryStore = .shared,
                 picks: FolderPicks = .shared,
                 viewedStore: ViewedStore = .shared,
-                faceIndex: FaceIndex? = nil) {
+                faceIndex: FaceIndex? = nil,
+                lightroomMarks: LightroomMarks = .shared,
+                lightroomCatalog: (@Sendable () -> URL?)? = nil) {
         self.preferences = preferences
         self.recents = recents
         self.summaryStore = summaryStore
         self.picks = picks
         self.viewedStore = viewedStore
+        self.lightroomMarks = lightroomMarks
+        self.lightroomSync = lightroomCatalog.map { LightroomSync(marks: lightroomMarks, catalog: $0) }
         self.scheduler = scheduler ?? PreloadScheduler()
         self.faceIndex = faceIndex ?? FaceIndex()
         self.showSidebar = preferences.showSidebar
@@ -167,6 +177,10 @@ public final class Library {
             self.ratingsRevision &+= 1
         }
         self.faceIndex.onSweepFinished = { [weak self] in self?.resortByFaces() }
+        lightroomSync?.onMessage = { [weak self] text in
+            self?.post(SnackbarEvent(text: text, durationMs: text.hasPrefix("Lightroom sync failed") ? 6000 : 2500))
+        }
+        lightroomSync?.start()
     }
 
     // MARK: - Derived accessors
@@ -295,6 +309,7 @@ public final class Library {
             states[mode] = modeState
         }
         modeStates = states
+        lightroomMarked = lightroomMarks.marked(in: result.files(for: .all))
         selectionRevision &+= 1
         viewMode = .raw
 
@@ -337,6 +352,7 @@ public final class Library {
         focusedPane = .right
         modeStates = Self.emptyModeStates
         ratings.removeAll()
+        lightroomMarked = []
         ratingsRevision &+= 1
         selectionRevision &+= 1
         ratingsFullyLoaded = false
@@ -556,6 +572,29 @@ public final class Library {
         if isCompareActive, focusedPane == .left { target = pinnedFile } else { target = currentFile }
         guard let target else { return }
         rate(rating(for: target.url) == Rating.rejected ? 0 : Rating.rejected)
+    }
+
+    public func isMarkedForLightroom(_ url: URL) -> Bool { lightroomMarked.contains(url) }
+
+    /// `P`: marks the photo for the Lightroom collection "raw-viewer", or unmarks it. Targets
+    /// like `X`, and a collapsed stack's cover marks every frame of the stack (a bracket
+    /// is merged from all of them). Does not advance.
+    public func toggleLightroomMark() {
+        let target: MediaFile?
+        if isCompareActive, focusedPane == .left { target = pinnedFile } else { target = currentFile }
+        guard let target, target.kind != .video else { return }
+        let frames = state.members(of: target)
+        let mark = !lightroomMarked.contains(target.url)
+        for frame in frames {
+            if mark { lightroomMarked.insert(frame.url) } else { lightroomMarked.remove(frame.url) }
+        }
+        ratingsRevision &+= 1
+        let ok = lightroomMarks.set(frames, marked: mark)
+        post(SnackbarEvent(text: ok ? (mark ? "Marked for Lightroom \u{201C}\(LightroomMarks.collectionName)\u{201D}"
+                                            : "Unmarked for Lightroom \u{201C}\(LightroomMarks.collectionName)\u{201D}")
+                                : "Failed to save the Lightroom mark",
+                           durationMs: ok ? 1500 : 4000))
+        if ok { lightroomSync?.sync(.mark) }
     }
 
     /// A collapsed stack's cover rates every frame of the stack.
