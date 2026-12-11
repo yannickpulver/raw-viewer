@@ -18,6 +18,7 @@ public final class Preferences {
             Keys.faceDetection: false,
             Keys.groupScenes: false,
             Keys.remoteRating: false,
+            Keys.gridCellSize: GridLayout.cell,
         ])
     }
 
@@ -33,6 +34,7 @@ public final class Preferences {
         public static let faceDetection = "faceDetection"
         public static let groupScenes = "groupScenes"
         public static let remoteRating = "remoteRating"
+        public static let gridCellSize = "gridCellSize"
     }
 
     /// Stored under the old info-overlay key, so the overlay's on/off carries over.
@@ -80,5 +82,11 @@ public final class Preferences {
     public var remoteRating: Bool {
         get { defaults.bool(forKey: Keys.remoteRating) }
         set { defaults.set(newValue, forKey: Keys.remoteRating) }
+    }
+
+    /// Smallest edge of a grid cell in points, set with the sidebar's size slider.
+    public var gridCellSize: Int {
+        get { defaults.integer(forKey: Keys.gridCellSize) }
+        set { defaults.set(newValue, forKey: Keys.gridCellSize) }
     }
 }

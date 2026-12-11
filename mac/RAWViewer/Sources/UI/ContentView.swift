@@ -167,7 +167,8 @@ struct ContentView: View {
                              thumb200: { scheduler.thumb200(for: $0) },
                              thumb80: { scheduler.thumb80(for: $0) },
                              stackSize: { library.collapsedStackSize($0) },
-                             isMarkedForLightroom: { library.isMarkedForLightroom($0) }),
+                             isMarkedForLightroom: { library.isMarkedForLightroom($0) },
+                             cellSize: library.gridCellSize),
             onClick: { index, modifiers in library.click(index: index, modifiers: modifiers) },
             onActivate: { library.select(index: $0); library.toggleGrid() },
             onLayout: { columns in
@@ -175,6 +176,11 @@ struct ContentView: View {
             },
             onVisibleRange: { library.gridVisibleRange($0) })
         .background(Theme.stripBackground)
+        .overlay {
+            if library.quickPreview, let file = library.currentFile {
+                QuickPreview(library: library, file: file)
+            }
+        }
     }
 
     // MARK: - Chrome
@@ -263,6 +269,58 @@ struct ContentView: View {
 
 /// The single-image canvas. Its own view so the face results, which land several times a
 /// second during a sweep, re-render only the canvas and `FacePanel`, not the whole window.
+/// `Space` in the grid: the current file large above the dimmed grid, like Finder's Quick
+/// Look. Arrows keep moving through the grid underneath; a click on the backdrop closes it.
+private struct QuickPreview: View {
+    let library: Library
+    let file: MediaFile
+
+    var body: some View {
+        let scheduler = library.scheduler
+        let image = scheduler.preview(for: file.url) ?? scheduler.thumb200(for: file.url)
+            ?? scheduler.thumb80(for: file.url)
+        ZStack {
+            Color.black.opacity(0.8)
+                .contentShape(Rectangle())
+                .onTapGesture { library.closeQuickPreview() }
+            VStack(spacing: 10) {
+                if let image {
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .shadow(color: .black.opacity(0.6), radius: 20, y: 6)
+                        // A click on the photo opens it in the single view.
+                        .onTapGesture { library.toggleGrid() }
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                caption
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Below the toolbar, which floats over the grid.
+            .padding(.top, 64).padding([.horizontal, .bottom], 32)
+            .allowsHitTesting(image != nil)
+        }
+    }
+
+    private var caption: some View {
+        let rating = library.ratings[file.url] ?? 0
+        return HStack(spacing: 8) {
+            Text(file.url.lastPathComponent)
+                .foregroundStyle(Theme.panelText)
+            if rating > 0 {
+                Text(String(repeating: "★", count: rating))
+                    .foregroundStyle(Theme.ratingDot)
+            } else if rating == -1 {
+                Text("✕").foregroundStyle(Theme.rejectRed)
+            }
+        }
+        .font(.system(size: 12, weight: .medium))
+    }
+}
+
 private struct SingleCanvasPane: View {
     let model: AppModel
     let image: CGImage?

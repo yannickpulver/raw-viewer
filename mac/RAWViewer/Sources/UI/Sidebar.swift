@@ -346,15 +346,41 @@ private struct FolderList: View {
 // MARK: - Display
 
 /// Single image or grid, at the top of the panel. `G` and `Return` still do the same.
+/// In the grid the cell size slider sits underneath, so it stays put while the list scrolls.
 private struct DisplaySwitch: View {
     let library: Library
 
     var body: some View {
-        Segments(values: [false, true], selected: library.displayMode == .grid,
-                 select: { library.showGrid($0) }, height: 24) { grid in
-            Label(grid ? "Grid" : "Single", systemImage: grid ? "square.grid.2x2" : "photo")
+        VStack(spacing: 10) {
+            Segments(values: [false, true], selected: library.displayMode == .grid,
+                     select: { library.showGrid($0) }, height: 24) { grid in
+                Label(grid ? "Grid" : "Single", systemImage: grid ? "square.grid.2x2" : "photo")
+            }
+            .help("Single image or grid (G)")
+            if library.displayMode == .grid {
+                GridSizeSlider(library: library)
+            }
         }
-        .help("Single image or grid (G)")
+    }
+}
+
+/// Small photo left, large right, as in Photos.
+private struct GridSizeSlider: View {
+    let library: Library
+
+    var body: some View {
+        let range = Library.gridCellSizeRange
+        HStack(spacing: 8) {
+            Image(systemName: "photo").font(.system(size: 9))
+            Slider(value: Binding(get: { Double(library.gridCellSize) },
+                                  set: { library.setGridCellSize(Int($0.rounded())) }),
+                   in: Double(range.lowerBound)...Double(range.upperBound))
+                .controlSize(.small)
+            Image(systemName: "photo").font(.system(size: 14))
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 4)
+        .help("Thumbnail size")
     }
 }
 

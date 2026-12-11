@@ -527,7 +527,7 @@ filmstrip visibility preference) and reloads the current image.
 
 | Property | Value | Source |
 |---|---|---|
-| Base cell size | 200 | `grid_view.py:9` |
+| Base cell size | 200. Mac app: the sidebar's size slider (grid only) sets it from 100 to 400, persisted as `gridCellSize`; the current cell stays centred when it changes | `grid_view.py:9` |
 | Spacing | 6 | `grid_view.py:10` |
 | Columns | `max(1, (width - 6) // 206)` | `grid_view.py:13` |
 | Actual cell size | `max(200, (width - (cols+1)*6) // cols)` — cells stretch to fill the width, never shrink | `grid_view.py:17` |

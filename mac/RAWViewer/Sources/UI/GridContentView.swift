@@ -30,6 +30,8 @@ struct GridModel {
     var stackSize: (URL) -> Int
     /// Marked with `P` for the Lightroom collection. Changes bump `ratingsRevision`.
     var isMarkedForLightroom: (URL) -> Bool = { _ in false }
+    /// Smallest cell edge in points (`Library.gridCellSize`); cells stretch to fill the width.
+    var cellSize: Int = GridLayout.cell
 }
 
 /// The `⧉ 3` pill in the top-right corner of a collapsed stack's cover.
@@ -289,6 +291,7 @@ struct GridView: NSViewRepresentable {
         var lastRatingsRevision = -1
         var lastSelectionRevision = -1
         var lastDayJump = -1
+        var lastCellSize = -1
         var pushedInitialRange = false
 
         @objc func boundsChanged(_ note: Notification) {
@@ -342,8 +345,8 @@ struct GridView: NSViewRepresentable {
         coordinator.onVisibleRange = onVisibleRange
 
         let width = Int(scroll.contentSize.width)
-        let columns = GridLayout.columns(forWidth: width)
-        let cell = GridLayout.cellSize(forWidth: width, columns: columns)
+        let columns = GridLayout.columns(forWidth: width, cell: model.cellSize)
+        let cell = GridLayout.cellSize(forWidth: width, columns: columns, cell: model.cellSize)
         let geometry = GridGeometry(scenes: model.groups, headers: model.headers, columns: columns, cell: cell)
         let height = geometry.contentHeight
 
@@ -383,6 +386,12 @@ struct GridView: NSViewRepresentable {
                 Self.scroll(scroll, toY: top - CGFloat(geometry.spacing))
             }
             coordinator.lastDayJump = model.dayJumpRevision
+        }
+        // A new cell size moves every cell: the current one is centred again, so the size
+        // slider keeps the user's place.
+        if laidOut, coordinator.lastCellSize != model.cellSize {
+            if coordinator.lastCellSize >= 0 { coordinator.lastIndex = -1 }
+            coordinator.lastCellSize = model.cellSize
         }
         if laidOut, coordinator.lastIndex != model.index, !model.groups.starts.isEmpty {
             // Coming from the single view the current cell sits in the middle; later moves

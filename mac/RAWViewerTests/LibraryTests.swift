@@ -905,6 +905,18 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(library.displayMode, .single)
     }
 
+    // MARK: - Grid size (mac app addition)
+
+    func testGridCellSizeIsClampedAndPersisted() {
+        XCTAssertEqual(library.gridCellSize, GridLayout.cell)
+        library.setGridCellSize(10)
+        XCTAssertEqual(library.gridCellSize, Library.gridCellSizeRange.lowerBound)
+        library.setGridCellSize(320)
+        XCTAssertEqual(makeLibrary().gridCellSize, 320)
+        library.setGridCellSize(9999)
+        XCTAssertEqual(makeLibrary().gridCellSize, Library.gridCellSizeRange.upperBound)
+    }
+
     // MARK: - Unviewed (mac app addition)
 
     private func makeLibrary() -> Library {
