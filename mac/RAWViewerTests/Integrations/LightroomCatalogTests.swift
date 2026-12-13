@@ -13,10 +13,26 @@ final class LightroomCatalogTests: XCTestCase {
             .appendingPathComponent("lrcat-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         catalog = dir.appendingPathComponent("catalog-2026.lrcat")
-        try sql("""
+        try Self.makeCatalog(catalog, files: [(11, "DSCF8432.RAF", 1), (12, "XT5Y5107.RAF", 1), (13, "XT5Y5107.RAF", 2)], images: """
+            (21, '2026-06-14T18:56:10.450', NULL, 11),
+            (22, '2026-03-07T23:05:56', NULL, 12),
+            (23, '2026-05-25T22:13:04', NULL, 13),
+            (24, '2026-05-25T22:13:04', 23, 13)
+            """)
+    }
+
+    /// A catalog with the Lightroom Classic 15 columns the sync touches. `files`: id, file name,
+    /// folder; `images`: SQL value rows (id, captureTime, masterImage, rootFile).
+    static func makeCatalog(_ url: URL, files: [(Int, String, Int)], images: String) throws {
+        let fileRows = files.map { id, name, folder -> String in
+            let dot = name.lastIndex(of: ".")!
+            return "(\(id), '\(name[..<dot])', '\(name[name.index(after: dot)...])', '\(name.lowercased())', \(folder))"
+        }.joined(separator: ", ")
+        try sql(url, """
             PRAGMA journal_mode = WAL;
             CREATE TABLE Adobe_variablesTable (id_local INTEGER PRIMARY KEY, id_global UNIQUE NOT NULL, name, type, value NOT NULL DEFAULT '');
-            CREATE TABLE AgLibraryFile (id_local INTEGER PRIMARY KEY, baseName NOT NULL DEFAULT '', extension NOT NULL DEFAULT '', folder INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE AgLibraryFile (id_local INTEGER PRIMARY KEY, baseName NOT NULL DEFAULT '', extension NOT NULL DEFAULT '', lc_idx_filename NOT NULL DEFAULT '', folder INTEGER NOT NULL DEFAULT 0);
+            CREATE UNIQUE INDEX index_AgLibraryFile_nameAndFolder ON AgLibraryFile (lc_idx_filename, folder);
             CREATE TABLE Adobe_images (id_local INTEGER PRIMARY KEY, captureTime, masterImage INTEGER, rootFile INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE AgLibraryCollection (id_local INTEGER PRIMARY KEY, creationId NOT NULL DEFAULT '', genealogy NOT NULL DEFAULT '', imageCount, name NOT NULL DEFAULT '', parent INTEGER, systemOnly NOT NULL DEFAULT '');
             CREATE TABLE AgLibraryCollectionContent (id_local INTEGER PRIMARY KEY, collection INTEGER NOT NULL DEFAULT 0, content, owningModule);
@@ -25,12 +41,8 @@ final class LightroomCatalogTests: XCTestCase {
             CREATE TABLE AgLibraryCollectionImageChangeCounter (collectionImage PRIMARY KEY, collection NOT NULL, image NOT NULL, changeCounter DEFAULT 0, lastSyncedChangeCounter DEFAULT 0);
             INSERT INTO Adobe_variablesTable VALUES (1, 'A', 'Adobe_entityIDCounter', NULL, 1000.0);
             INSERT INTO AgLibraryCollectionChangeCounter VALUES (7, 500, 0);
-            INSERT INTO AgLibraryFile VALUES (11, 'DSCF8432', 'RAF', 1), (12, 'XT5Y5107', 'RAF', 1), (13, 'XT5Y5107', 'RAF', 2);
-            INSERT INTO Adobe_images VALUES
-              (21, '2026-06-14T18:56:10.450', NULL, 11),
-              (22, '2026-03-07T23:05:56', NULL, 12),
-              (23, '2026-05-25T22:13:04', NULL, 13),
-              (24, '2026-05-25T22:13:04', 23, 13);
+            INSERT INTO AgLibraryFile VALUES \(fileRows);
+            INSERT INTO Adobe_images VALUES \(images);
             """)
     }
 
@@ -38,9 +50,11 @@ final class LightroomCatalogTests: XCTestCase {
         try? FileManager.default.removeItem(at: dir)
     }
 
-    private func sql(_ text: String) throws {
+    private func sql(_ text: String) throws { try Self.sql(catalog, text) }
+
+    static func sql(_ url: URL, _ text: String) throws {
         var db: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(catalog.path, &db), SQLITE_OK)
+        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
         var persist: Int32 = 0
         sqlite3_file_control(db, "main", SQLITE_FCNTL_PERSIST_WAL, &persist)
@@ -49,8 +63,10 @@ final class LightroomCatalogTests: XCTestCase {
         }
     }
 
-    private func rows(_ text: String) throws -> [[String]] {
-        let db = try LightroomCatalog.Database(catalog)
+    private func rows(_ text: String) throws -> [[String]] { try Self.rows(catalog, text) }
+
+    static func rows(_ url: URL, _ text: String) throws -> [[String]] {
+        let db = try LightroomCatalog.Database(url)
         defer { db.close() }
         return try db.query(text).map { $0.map { $0.map { "\($0)" } ?? "NULL" } }
     }
@@ -135,5 +151,125 @@ final class LightroomCatalogTests: XCTestCase {
                                                        marks: [mark("DSCF8432.RAF", "2026-06-14T18:56:10")], synced: &synced)) {
             guard case .unexpectedSchema = $0 as? LightroomCatalog.Failure else { return XCTFail("\($0)") }
         }
+    }
+
+    func testACatalogWithoutAnyMarkedPhotoIsNeitherBackedUpNorChanged() throws {
+        var synced: [String: Int] = [:]
+        let result = try LightroomCatalog.sync(catalog: catalog, collection: "raw-viewer",
+                                               marks: [mark("OTHERYEAR.RAF", "2024-01-01T10:00:00")], synced: &synced)
+        XCTAssertEqual(result, .init(added: 0, removed: 0, pending: 1))
+        XCTAssertEqual(try rows("SELECT count(*) FROM AgLibraryCollection"), [["0"]])
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertEqual(files, ["catalog-2026.lrcat"])
+    }
+
+    /// `lightroom-synced.tsv` lost (or from before catalogs were tracked): the photos already in
+    /// the collection are remembered again, not counted as added.
+    func testAPhotoAlreadyInTheCollectionIsNotAddedTwice() throws {
+        var synced: [String: Int] = [:]
+        let marks = [mark("DSCF8432.RAF", "2026-06-14T18:56:10")]
+        _ = try LightroomCatalog.sync(catalog: catalog, collection: "raw-viewer", marks: marks, synced: &synced)
+        synced = [:]
+        let again = try LightroomCatalog.sync(catalog: catalog, collection: "raw-viewer", marks: marks, synced: &synced)
+        XCTAssertEqual(again, .init())
+        XCTAssertEqual(synced, ["DSCF8432.RAF@2026-06-14T18:56:10": 21])
+        XCTAssertEqual(try rows("SELECT count(*) FROM AgLibraryCollectionImage"), [["1"]])
+    }
+
+    func testFileNamesMatchRegardlessOfCase() throws {
+        var synced: [String: Int] = [:]
+        let result = try LightroomCatalog.sync(catalog: catalog, collection: "raw-viewer",
+                                               marks: [mark("dscf8432.raf", "2026-06-14T18:56:10")], synced: &synced)
+        XCTAssertEqual(result.added, 1)
+    }
+
+    func testKnownCatalogsAreTheCurrentOnePlusTheRecentOnesThatExist() {
+        let recent = """
+            recentLibraries = {
+            \t"/P/catalog-2025/catalog-2025.lrcat",
+            \t"/P/catalog-2026/catalog-2026.lrcat",
+            \t"/P/gone/gone.lrcat",
+            }
+            """
+        let existing: Set<String> = ["/P/catalog-2025/catalog-2025.lrcat", "/P/catalog-2026/catalog-2026.lrcat"]
+        let urls = LightroomCatalog.catalogs(current: "/P/catalog-2026/catalog-2026.lrcat", recent: recent,
+                                             exists: existing.contains)
+        XCTAssertEqual(urls.map(\.path), ["/P/catalog-2026/catalog-2026.lrcat", "/P/catalog-2025/catalog-2025.lrcat"])
+        XCTAssertEqual(LightroomCatalog.catalogs(current: nil, recent: nil), [])
+    }
+}
+
+/// One catalog per year: every photo goes into the collection of the catalog it is in.
+final class LightroomSyncCatalogsTests: XCTestCase {
+    private var dir: URL!
+    private var y2025: URL!
+    private var y2026: URL!
+    private var marks: LightroomMarks!
+
+    override func setUpWithError() throws {
+        dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("lrcats-\(UUID().uuidString)", isDirectory: true)
+        for year in ["2025", "2026"] {
+            try FileManager.default.createDirectory(at: dir.appendingPathComponent(year), withIntermediateDirectories: true)
+        }
+        y2025 = dir.appendingPathComponent("2025/catalog-2025.lrcat")
+        y2026 = dir.appendingPathComponent("2026/catalog-2026.lrcat")
+        // The same image id 21 in both catalogs, for different photos.
+        try LightroomCatalogTests.makeCatalog(y2025, files: [(11, "A.RAF", 1)], images: "(21, '2025-07-01T10:00:00', NULL, 11)")
+        try LightroomCatalogTests.makeCatalog(y2026, files: [(11, "B.RAF", 1)], images: "(21, '2026-07-01T10:00:00', NULL, 11)")
+        marks = LightroomMarks(file: dir.appendingPathComponent("support/lightroom-marks.tsv"))
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    private func setMarks(_ lines: [String]) throws {
+        try FileManager.default.createDirectory(at: marks.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try (lines.joined(separator: "\n") + "\n").write(to: marks.file, atomically: true, encoding: .utf8)
+        marks = LightroomMarks(file: marks.file)
+    }
+
+    private func collection(_ url: URL) throws -> [[String]] {
+        try LightroomCatalogTests.rows(url, "SELECT image FROM AgLibraryCollectionImage ORDER BY image")
+    }
+
+    func testEachPhotoGoesIntoItsOwnCatalogAndUnmarkingTouchesOnlyThatOne() throws {
+        try setMarks(["A.RAF\t2025-07-01T10:00:00\t/x/A.RAF", "B.RAF\t2026-07-01T10:00:00\t/x/B.RAF"])
+        XCTAssertEqual(LightroomSync.run(.launch, marks: marks, catalogs: [y2026, y2025]), "Lightroom \u{201C}raw-viewer\u{201D}: 2 added")
+        XCTAssertEqual(try collection(y2025), [["21"]])
+        XCTAssertEqual(try collection(y2026), [["21"]])
+        XCTAssertEqual(marks.loadSynced(), [y2025.path: ["A.RAF@2025-07-01T10:00:00": 21],
+                                            y2026.path: ["B.RAF@2026-07-01T10:00:00": 21]])
+
+        // A is unmarked while Lightroom has 2026 open: 2025 loses A, 2026 keeps B.
+        try setMarks(["B.RAF\t2026-07-01T10:00:00\t/x/B.RAF"])
+        FileManager.default.createFile(atPath: y2026.path + ".lock", contents: Data())
+        XCTAssertEqual(LightroomSync.run(.mark, marks: marks, catalogs: [y2026, y2025]), "Lightroom \u{201C}raw-viewer\u{201D}: 1 removed")
+        XCTAssertEqual(try collection(y2025), [])
+        XCTAssertEqual(try collection(y2026), [["21"]])
+    }
+
+    func testAMarkInNoCatalogWaitsForTheImport() throws {
+        try setMarks(["C.RAF\t2026-08-01T10:00:00\t/x/C.RAF"])
+        XCTAssertEqual(LightroomSync.run(.mark, marks: marks, catalogs: [y2026, y2025]),
+                       "Marked \u{00B7} goes into \u{201C}raw-viewer\u{201D} once imported")
+        FileManager.default.createFile(atPath: y2026.path + ".lock", contents: Data())
+        XCTAssertEqual(LightroomSync.run(.mark, marks: marks, catalogs: [y2026, y2025]),
+                       "Marked \u{00B7} goes into \u{201C}raw-viewer\u{201D} when Lightroom quits")
+        XCTAssertNil(LightroomSync.run(.launch, marks: marks, catalogs: [y2026, y2025]))
+
+        try FileManager.default.removeItem(atPath: y2026.path + ".lock")
+        try LightroomCatalogTests.sql(y2026, "INSERT INTO AgLibraryFile VALUES (12, 'C', 'RAF', 'c.raf', 1); INSERT INTO Adobe_images VALUES (22, '2026-08-01T10:00:00', NULL, 12);")
+        XCTAssertEqual(LightroomSync.run(.lightroomQuit, marks: marks, catalogs: [y2026, y2025]), "Lightroom \u{201C}raw-viewer\u{201D}: 1 added")
+        XCTAssertEqual(try collection(y2026), [["22"]])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: y2025.deletingLastPathComponent().path), ["catalog-2025.lrcat"],
+                       "2025 has none of the photos: no backup, no collection")
+    }
+
+    func testSyncedLinesWithoutACatalogAreDropped() throws {
+        try FileManager.default.createDirectory(at: marks.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "# old\nA.RAF@2025-07-01T10:00:00\t21\n".write(to: marks.syncedFile, atomically: true, encoding: .utf8)
+        XCTAssertEqual(marks.loadSynced(), [:])
     }
 }

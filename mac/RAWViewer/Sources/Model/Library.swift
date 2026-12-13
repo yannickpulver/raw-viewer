@@ -172,14 +172,14 @@ public final class Library {
                 viewedStore: ViewedStore = .shared,
                 faceIndex: FaceIndex? = nil,
                 lightroomMarks: LightroomMarks = .shared,
-                lightroomCatalog: (@Sendable () -> URL?)? = nil) {
+                lightroomCatalogs: (@Sendable () -> [URL])? = nil) {
         self.preferences = preferences
         self.recents = recents
         self.summaryStore = summaryStore
         self.picks = picks
         self.viewedStore = viewedStore
         self.lightroomMarks = lightroomMarks
-        self.lightroomSync = lightroomCatalog.map { LightroomSync(marks: lightroomMarks, catalog: $0) }
+        self.lightroomSync = lightroomCatalogs.map { LightroomSync(marks: lightroomMarks, catalogs: $0) }
         self.scheduler = scheduler ?? PreloadScheduler()
         self.faceIndex = faceIndex ?? FaceIndex()
         self.showSidebar = preferences.showSidebar
