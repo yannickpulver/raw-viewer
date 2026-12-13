@@ -49,7 +49,7 @@ public final class AppModel {
         } else if hostsTests {
             resolved = Library()
         } else {
-            resolved = Library(lightroomCatalog: { LightroomCatalog.currentCatalogURL() })
+            resolved = Library(lightroomCatalogs: { LightroomCatalog.knownCatalogURLs() })
         }
         self.library = resolved
         self.remote = RemoteRating(library: resolved)

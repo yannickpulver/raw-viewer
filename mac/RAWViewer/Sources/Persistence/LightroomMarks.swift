@@ -2,11 +2,11 @@ import Foundation
 
 /// Photos marked with `P` for the Lightroom Classic collection "raw-viewer".
 ///
-/// A tab-separated list that `LightroomSync` writes into the Lightroom catalog whenever
-/// Lightroom is closed. A photo is identified by file name and capture time, not by path, so
+/// A tab-separated list that `LightroomSync` writes into the Lightroom catalogs while
+/// Lightroom has them closed. A photo is identified by file name and capture time, not by path, so
 /// a mark still finds its photo after the shoot moved (Desktop → SSD) and was imported from
 /// there. The path is written along for people reading the file. Next to it,
-/// `lightroom-synced.tsv` remembers which marks are already in the collection.
+/// `lightroom-synced.tsv` remembers which marks are already in which catalog's collection.
 ///
 /// ```
 /// # comment lines start with #
@@ -96,21 +96,25 @@ public final class LightroomMarks: @unchecked Sendable {
 
     // MARK: - Synced state
 
-    /// Mark key → Lightroom image id, for every mark already written into the collection.
-    public func loadSynced() -> [String: Int] {
+    /// Catalog path → mark key → Lightroom image id, for every mark already written into that
+    /// catalog's collection. Image ids are per catalog. Lines from before there was a catalog
+    /// column are dropped: the next sync finds those photos again and adding is idempotent.
+    public func loadSynced() -> [String: [String: Int]] {
         guard let text = try? String(contentsOf: syncedFile, encoding: .utf8) else { return [:] }
-        var result: [String: Int] = [:]
+        var result: [String: [String: Int]] = [:]
         for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
             let fields = line.split(separator: "\t")
-            if fields.count == 2, let id = Int(fields[1]) { result[String(fields[0])] = id }
+            if fields.count == 3, let id = Int(fields[2]) { result[String(fields[0]), default: [:]][String(fields[1])] = id }
         }
         return result
     }
 
     @discardableResult
-    public func saveSynced(_ synced: [String: Int]) -> Bool {
-        let lines = synced.sorted { $0.key < $1.key }.map { "\($0.key)\t\($0.value)" }
-        let text = (["# RAW Viewer: marks already in the Lightroom collection (key, image id)."] + lines)
+    public func saveSynced(_ synced: [String: [String: Int]]) -> Bool {
+        let lines = synced.sorted { $0.key < $1.key }.flatMap { catalog, entries in
+            entries.sorted { $0.key < $1.key }.map { "\(catalog)\t\($0.key)\t\($0.value)" }
+        }
+        let text = (["# RAW Viewer: marks already in the Lightroom collection (catalog, key, image id)."] + lines)
             .joined(separator: "\n") + "\n"
         AppPaths.ensureDirectory(syncedFile.deletingLastPathComponent())
         return (try? text.write(to: syncedFile, atomically: true, encoding: .utf8)) != nil

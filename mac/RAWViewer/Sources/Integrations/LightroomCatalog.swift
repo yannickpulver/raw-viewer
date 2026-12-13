@@ -1,8 +1,9 @@
 import Foundation
 import SQLite3
 
-/// Writes the collection "raw-viewer" straight into the Lightroom Classic catalog (`.lrcat`,
-/// SQLite), only while Lightroom has the catalog closed.
+/// Writes the collection "raw-viewer" straight into the Lightroom Classic catalogs (`.lrcat`,
+/// SQLite), each only while Lightroom has it closed. With one catalog per year, a photo goes
+/// into the collection of the catalog it was imported into.
 ///
 /// The catalog format is undocumented, so this mirrors exactly what Lightroom writes for a
 /// collection it creates itself, value types included: a REAL stored as TEXT
@@ -26,11 +27,22 @@ public enum LightroomCatalog {
         case backup(String)
     }
 
-    /// The catalog Lightroom opens on start (`libraryToLoad20` in its preferences).
-    public static func currentCatalogURL() -> URL? {
-        guard let path = UserDefaults(suiteName: lightroomBundleIdentifier)?.string(forKey: "libraryToLoad20"),
-              FileManager.default.fileExists(atPath: path) else { return nil }
-        return URL(fileURLWithPath: path)
+    /// Every catalog Lightroom knows that exists: the one it opens on start (`libraryToLoad20`)
+    /// and its recent catalogs (`recentLibraries20`, a plist-ish text of quoted paths).
+    public static func knownCatalogURLs() -> [URL] {
+        let defaults = UserDefaults(suiteName: lightroomBundleIdentifier)
+        return catalogs(current: defaults?.string(forKey: "libraryToLoad20"),
+                        recent: defaults?.string(forKey: "recentLibraries20"))
+    }
+
+    static func catalogs(current: String?, recent: String?,
+                         exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [URL] {
+        let quoted = (recent ?? "").split(separator: "\"", omittingEmptySubsequences: false)
+            .enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+        var seen = Set<String>()
+        return ([current].compactMap { $0 } + quoted)
+            .filter { $0.hasSuffix(".lrcat") && exists($0) && seen.insert($0).inserted }
+            .map { URL(fileURLWithPath: $0) }
     }
 
     /// Lightroom keeps `<catalog>.lock` next to a catalog while it has it open.
@@ -38,10 +50,14 @@ public enum LightroomCatalog {
         FileManager.default.fileExists(atPath: catalog.path + ".lock")
     }
 
-    /// Makes the collection match `marks`: adds the marks not in `synced` yet, takes out the
-    /// photos of synced marks that are gone. `synced` (mark key → image id) is updated in
-    /// place. A photo removed from the collection inside Lightroom stays synced, so it is
-    /// not added again.
+    /// Makes the collection match `marks`: adds the marks not in `synced` yet whose photo is in
+    /// this catalog, takes out the photos of synced marks that are gone. `synced` (mark key →
+    /// image id, for this catalog) is updated in place. A photo removed from the collection
+    /// inside Lightroom stays synced, so it is not added again.
+    ///
+    /// Looks first, without writing: most marks belong to another catalog, and a catalog
+    /// nothing changes in is neither backed up nor written. (A read-only connection can't open
+    /// a WAL catalog that has no `-shm` file, which is how Lightroom leaves them.)
     public static func sync(catalog: URL,
                             collection name: String,
                             marks: [LightroomMarks.Mark],
@@ -53,28 +69,37 @@ public enum LightroomCatalog {
         guard !pending.isEmpty || !gone.isEmpty else { return Result() }
         guard !isOpen(catalog) else { throw Failure.lightroomOpen }
 
+        var found: [String: Int] = [:]
+        do {
+            let db = try Database(catalog)
+            defer { db.close() }
+            try db.checkSchema()
+            for (key, mark) in pending {
+                if let image = try db.image(name: mark.name, captureTime: mark.captureTime) { found[key] = image }
+            }
+        }
+        var result = Result(pending: pending.count - found.count)
+        guard !found.isEmpty || !gone.isEmpty else { return result }
+        guard !isOpen(catalog) else { throw Failure.lightroomOpen }
+
         try backup(catalog, now: now)
         let db = try Database(catalog)
         defer { db.close() }
-        try db.checkSchema()
-
-        var result = Result()
         try db.exec("BEGIN IMMEDIATE")
         do {
-            let collection = try db.collection(named: name)
-            for (key, mark) in pending.sorted(by: { $0.key < $1.key }) {
-                guard let image = try db.image(name: mark.name, captureTime: mark.captureTime) else {
-                    result.pending += 1
-                    continue
+            if !found.isEmpty {
+                let collection = try db.collection(named: name)
+                for (key, image) in found.sorted(by: { $0.key < $1.key }) {
+                    if try db.add(image: image, to: collection) { result.added += 1 }
+                    synced[key] = image
                 }
-                try db.add(image: image, to: collection)
-                synced[key] = image
-                result.added += 1
             }
-            for (key, image) in gone {
-                if try db.remove(image: image, from: collection) { result.removed += 1 }
-                synced[key] = nil
+            if !gone.isEmpty, let collection = try db.existingCollection(named: name) {
+                for image in gone.values {
+                    if try db.remove(image: image, from: collection) { result.removed += 1 }
+                }
             }
+            for key in gone.keys { synced[key] = nil }
             try db.exec("COMMIT")
         } catch {
             try? db.exec("ROLLBACK")
@@ -177,7 +202,7 @@ public enum LightroomCatalog {
             let expected: [String: [String]] = [
                 "Adobe_variablesTable": ["name", "value"],
                 "Adobe_images": ["id_local", "rootFile", "captureTime", "masterImage"],
-                "AgLibraryFile": ["id_local", "baseName", "extension"],
+                "AgLibraryFile": ["id_local", "baseName", "extension", "lc_idx_filename"],
                 "AgLibraryCollection": ["id_local", "creationId", "genealogy", "imageCount", "name", "parent", "systemOnly"],
                 "AgLibraryCollectionContent": ["id_local", "collection", "content", "owningModule"],
                 "AgLibraryCollectionChangeCounter": ["collection", "changeCounter", "lastSyncedChangeCounter"],
@@ -214,12 +239,14 @@ public enum LightroomCatalog {
             return ((rows.first?.first as? Int) ?? 0) + 1
         }
 
+        func existingCollection(named name: String) throws -> Int? {
+            try query("SELECT id_local FROM AgLibraryCollection WHERE name = ? AND parent IS NULL AND creationId = ?",
+                      [name, LightroomCatalog.collectionType]).first?.first as? Int
+        }
+
         /// The top-level collection, created the way Lightroom creates one when missing.
         func collection(named name: String) throws -> Int {
-            if let id = try query("SELECT id_local FROM AgLibraryCollection WHERE name = ? AND parent IS NULL AND creationId = ?",
-                                  [name, LightroomCatalog.collectionType]).first?.first as? Int {
-                return id
-            }
+            if let id = try existingCollection(named: name) { return id }
             let id = try nextID()
             let digits = String(id)
             try query("""
@@ -237,22 +264,22 @@ public enum LightroomCatalog {
             return id
         }
 
-        /// The master photo with this file name taken at this second, if exactly one.
+        /// The master photo with this file name taken at this second, if exactly one. Goes
+        /// through Lightroom's index on the lower-cased file name (`lc_idx_filename`).
         func image(name: String, captureTime: String) throws -> Int? {
-            let dot = name.lastIndex(of: ".")
-            let base = dot.map { String(name[..<$0]) } ?? name
-            let ext = dot.map { String(name[name.index(after: $0)...]) } ?? ""
             let rows = try query("""
-                SELECT i.id_local FROM Adobe_images i JOIN AgLibraryFile f ON f.id_local = i.rootFile
-                WHERE f.baseName = ? AND lower(f.extension) = lower(?) AND i.masterImage IS NULL
+                SELECT i.id_local FROM AgLibraryFile f JOIN Adobe_images i ON i.rootFile = f.id_local
+                WHERE f.lc_idx_filename = ? AND i.masterImage IS NULL
                   AND (i.captureTime = ? OR i.captureTime LIKE ?)
-                """, [base, ext, captureTime, captureTime + ".%"])
+                """, [name.lowercased(), captureTime, captureTime + ".%"])
             return rows.count == 1 ? rows[0][0] as? Int : nil
         }
 
-        func add(image: Int, to collection: Int) throws {
+        /// `false` when the photo was in the collection already.
+        @discardableResult
+        func add(image: Int, to collection: Int) throws -> Bool {
             let exists = try query("SELECT 1 FROM AgLibraryCollectionImage WHERE collection = ? AND image = ?", [collection, image])
-            guard exists.isEmpty else { return }
+            guard exists.isEmpty else { return false }
             let id = try nextID()
             try query("INSERT INTO AgLibraryCollectionImage (id_local, collection, image, pick, positionInCollection) VALUES (?, ?, ?, ?, NULL)",
                       [id, collection, image, 0.0])
@@ -260,6 +287,7 @@ public enum LightroomCatalog {
                 INSERT INTO AgLibraryCollectionImageChangeCounter (collectionImage, collection, image, changeCounter, lastSyncedChangeCounter)
                 VALUES (?, ?, ?, ?, 0)
                 """, [id, collection, image, try nextChange()])
+            return true
         }
 
         /// `false` when the photo was not in the collection (anymore).

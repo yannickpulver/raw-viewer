@@ -969,15 +969,23 @@ Videos are not marked. A mark is not a rating and never touches the sidecar.
 - Snackbar `Marked for Lightroom “raw-viewer”` / `Unmarked for Lightroom
   “raw-viewer”`, or `Failed to save the Lightroom mark` (4 s).
 - The marks live in `lightroom-marks.tsv` (spec 07). `LightroomSync` writes
-  them straight into the catalog Lightroom opens on start (`libraryToLoad20` in
-  `com.adobe.LightroomClassicCC7`), on app launch, after every `P` and when
-  Lightroom quits. It adds newly marked photos to the top-level collection
-  `raw-viewer` (created when missing) and takes out photos whose mark was
-  removed. A photo removed from the collection inside Lightroom is not added
-  again (`lightroom-synced.tsv` remembers what was added).
-- Nothing is written while Lightroom has the catalog open (`<catalog>.lock`);
-  after a mark the snackbar says it goes in when Lightroom quits.
-- Before writing: a daily backup `<catalog>.before-raw-viewer-YYYYMMDD.lrcat`
+  them straight into every catalog Lightroom knows that exists: the one it
+  opens on start (`libraryToLoad20` in `com.adobe.LightroomClassicCC7`) and its
+  recent catalogs (`recentLibraries20`). It runs on app launch, after every `P`
+  and when Lightroom quits. In each catalog it adds the newly marked photos
+  that catalog holds to the top-level collection `raw-viewer` (created when
+  the first one goes in) and takes out photos whose mark was removed. With one
+  catalog per year, each photo ends up in the collection of its year's
+  catalog; a photo in two catalogs goes into both. A photo removed from the
+  collection inside Lightroom is not added again (`lightroom-synced.tsv`
+  remembers per catalog what was added).
+- A mark whose photo is in no catalog yet stays pending and is looked for
+  again on every sync; after a mark the snackbar says it goes in once
+  imported.
+- The catalog Lightroom has open (`<catalog>.lock`) is skipped; after a mark
+  the snackbar says it goes in when Lightroom quits.
+- Each catalog is looked through first without writing; one that nothing
+  changes in gets no backup and no collection. Before writing: a daily backup `<catalog>.before-raw-viewer-YYYYMMDD.lrcat`
   next to the catalog (an APFS clone, the last three kept), and a check that
   the tables and columns look like Lightroom Classic 15's. Rows are written
   exactly like Lightroom writes them, value types included: a REAL written as
