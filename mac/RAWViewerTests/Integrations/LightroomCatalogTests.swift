@@ -197,6 +197,19 @@ final class LightroomCatalogTests: XCTestCase {
         XCTAssertEqual(urls.map(\.path), ["/P/catalog-2026/catalog-2026.lrcat", "/P/catalog-2025/catalog-2025.lrcat"])
         XCTAssertEqual(LightroomCatalog.catalogs(current: nil, recent: nil), [])
     }
+
+    func testSuggestsTheCatalogNamedAfterTheYearElseTheOpenOneElseTheFirst() {
+        let c2026 = URL(fileURLWithPath: "/P/catalog-2026/catalog-2026.lrcat")
+        let c2024 = URL(fileURLWithPath: "/P/catalog-2024/catalog-2024.lrcat")
+        let c2023 = URL(fileURLWithPath: "/P/catalog-2023/catalog-2023.lrcat")
+        let catalogs = [c2026, c2024, c2023]
+        let open2024: (URL) -> Bool = { $0 == c2024 }
+        XCTAssertEqual(LightroomCatalog.suggested(forYear: 2023, in: catalogs, isOpen: open2024), c2023)
+        XCTAssertEqual(LightroomCatalog.suggested(forYear: 2027, in: catalogs, isOpen: open2024), c2024)
+        XCTAssertEqual(LightroomCatalog.suggested(forYear: 2027, in: catalogs, isOpen: { _ in false }), c2026)
+        XCTAssertNil(LightroomCatalog.suggested(forYear: 2026, in: []))
+        XCTAssertEqual(LightroomCatalog.name(c2026), "catalog-2026")
+    }
 }
 
 /// One catalog per year: every photo goes into the collection of the catalog it is in.

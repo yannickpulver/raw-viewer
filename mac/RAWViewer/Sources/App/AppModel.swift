@@ -161,6 +161,33 @@ public final class AppModel {
         }
     }
 
+    /// `Cmd+L`: asks which catalog to import into, the one for the photos' year preselected.
+    /// Spec 01 §22.
+    func openInLightroom() {
+        guard let request = library.lightroomImport() else { return }
+        guard !request.catalogs.isEmpty else {
+            Task { await library.openInLightroom(request, catalog: nil) }
+            return
+        }
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+        for catalog in request.catalogs {
+            let name = LightroomCatalog.name(catalog)
+            popup.addItem(withTitle: LightroomCatalog.isOpen(catalog) ? "\(name) (open)" : name)
+        }
+        if let suggested = request.suggested, let index = request.catalogs.firstIndex(of: suggested) {
+            popup.selectItem(at: index)
+        }
+        let alert = NSAlert()
+        alert.messageText = "Import \(request.files.count) files into Lightroom"
+        alert.informativeText = "If Lightroom has another catalog open, it quits and opens this one."
+        alert.accessoryView = popup
+        alert.addButton(withTitle: "Import")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let catalog = request.catalogs[popup.indexOfSelectedItem]
+        Task { await library.openInLightroom(request, catalog: catalog) }
+    }
+
     func quit() {
         NSApp.terminate(nil)
     }
@@ -253,7 +280,7 @@ public final class AppModel {
         if command {
             switch characters {
             case "o": openFolderPanel(); return true
-            case "l": guard filesLoaded else { return true }; library.openInLightroom(); return true
+            case "l": guard filesLoaded else { return true }; openInLightroom(); return true
             case "d": Task { await library.exportToResolve() }; return true
             case "s": guard filesLoaded else { return true }; library.toggleFilmstrip(); return true
             case "a": guard filesLoaded else { return true }; library.selectAll(); return true

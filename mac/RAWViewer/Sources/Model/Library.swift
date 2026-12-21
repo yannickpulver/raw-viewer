@@ -105,6 +105,7 @@ public final class Library {
     private let lightroomMarks: LightroomMarks
     /// `nil` when constructed without a catalog lookup (tests): marks are kept, never written.
     public let lightroomSync: LightroomSync?
+    private let lightroomCatalogs: (@Sendable () -> [URL])?
 
     private var scanTask: Task<Void, Never>?
     /// Bumped on every `openFolder` / `closeFolder`; a scan task only mutates state while its
@@ -179,6 +180,7 @@ public final class Library {
         self.picks = picks
         self.viewedStore = viewedStore
         self.lightroomMarks = lightroomMarks
+        self.lightroomCatalogs = lightroomCatalogs
         self.lightroomSync = lightroomCatalogs.map { LightroomSync(marks: lightroomMarks, catalogs: $0) }
         self.scheduler = scheduler ?? PreloadScheduler()
         self.faceIndex = faceIndex ?? FaceIndex()
@@ -1155,11 +1157,53 @@ public final class Library {
         FinderReveal.reveal(file.url)
     }
 
-    /// `Cmd+L` — hand the whole visible list to Lightroom Classic. Spec 01 §22.
-    public func openInLightroom() {
-        guard !files.isEmpty else { return }
-        if !Lightroom.open(files: state.expanded(files).map(\.url)) {
+    /// What `Cmd+L` imports and the catalogs to choose from. Spec 01 §22.
+    public struct LightroomImport: Sendable {
+        public let files: [URL]
+        public let catalogs: [URL]
+        /// The catalog for the year most of the files were taken in.
+        public let suggested: URL?
+    }
+
+    public func lightroomImport() -> LightroomImport? {
+        guard !files.isEmpty else { return nil }
+        let shown = state.expanded(files)
+        let catalogs = lightroomCatalogs?() ?? []
+        let calendar = Calendar.current
+        let year = Dictionary(grouping: shown, by: { calendar.component(.year, from: $0.captureDate) })
+            .max { ($0.value.count, $0.key) < ($1.value.count, $1.key) }?.key
+            ?? calendar.component(.year, from: Date())
+        return LightroomImport(files: shown.map(\.url), catalogs: catalogs,
+                               suggested: LightroomCatalog.suggested(forYear: year, in: catalogs))
+    }
+
+    /// `Cmd+L` — hand the whole visible list to Lightroom Classic, into `catalog` when given
+    /// (Lightroom switches to it first), else into whatever catalog it opens. Spec 01 §22.
+    public func openInLightroom(_ request: LightroomImport, catalog: URL?) async {
+        guard let catalog else {
+            if !Lightroom.open(files: request.files) {
+                post(SnackbarEvent(text: "Adobe Lightroom Classic not found", durationMs: 4000))
+            }
+            return
+        }
+        let result = await Lightroom.open(
+            files: request.files, in: catalog,
+            onStatus: { [weak self] in self?.post(SnackbarEvent(text: $0, durationMs: 300_000)) },
+            afterQuit: { [weak self] in
+                // Let the collection sync finish with the catalogs before Lightroom opens one.
+                self?.lightroomSync?.sync(.lightroomQuit)
+                await self?.lightroomSync?.waitForIdle()
+            })
+        let name = LightroomCatalog.name(catalog)
+        switch result {
+        case .sent:
+            post(SnackbarEvent(text: "Sent \(request.files.count) files to Lightroom \u{00B7} \(name)", durationMs: 2500))
+        case .notInstalled:
             post(SnackbarEvent(text: "Adobe Lightroom Classic not found", durationMs: 4000))
+        case .stillRunning:
+            post(SnackbarEvent(text: "Lightroom did not quit, nothing imported", durationMs: 4000))
+        case .catalogDidNotOpen:
+            post(SnackbarEvent(text: "Lightroom did not open \(name), nothing imported", durationMs: 4000))
         }
     }
 

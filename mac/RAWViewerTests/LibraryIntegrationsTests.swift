@@ -39,7 +39,7 @@ final class LibraryIntegrationsTests: XCTestCase {
     }
 
     func testOpenInLightroomWithNoFilesIsANoOp() {
-        library.openInLightroom()
+        XCTAssertNil(library.lightroomImport())
         XCTAssertNil(library.snackbar)
     }
 

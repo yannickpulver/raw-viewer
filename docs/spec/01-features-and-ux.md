@@ -957,6 +957,26 @@ installed, and no error feedback if the `open` call fails. Note: likely
 unintended at this scale, but it is the documented shortcut ("Open all in
 Lightroom" in the help overlay).
 
+### Mac app change: pick the catalog
+
+Lightroom imports into the catalog it has open, so with one catalog per year an
+old year's catalog could swallow a new shoot. `Cmd+L` (menu: `Open All in
+Lightroom…`) first asks `Import N files into Lightroom` with a popup of the known
+catalogs (the same list the collection sync uses, the open one marked `(open)`)
+and `Import` / `Cancel`. Preselected is the first catalog whose name has the year
+most of the files were taken in, else the open one, else the first.
+
+- Chosen catalog already open: the files go straight to Lightroom.
+- Lightroom runs with another catalog: it is asked to quit (its own quit, backup
+  prompt included; snackbar `Quitting Lightroom to open <catalog>…`), the
+  collection sync runs, then the catalog opens.
+- Lightroom closed: the catalog opens (`Opening <catalog> in Lightroom…`); once
+  its `.lock` appears the files are sent.
+- Done: `Sent N files to Lightroom · <catalog>`. Lightroom still running after
+  5 minutes or the catalog not open after 3: `Lightroom did not quit, nothing
+  imported` / `Lightroom did not open <catalog>, nothing imported` (4 s).
+- No known catalog: no question, the files go to Lightroom as before.
+
 ### Mac app addition: the Lightroom collection "raw-viewer"
 
 `P` marks the current photo for the Lightroom Classic collection `raw-viewer`,

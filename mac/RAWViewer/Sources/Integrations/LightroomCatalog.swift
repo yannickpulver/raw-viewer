@@ -50,6 +50,18 @@ public enum LightroomCatalog {
         FileManager.default.fileExists(atPath: catalog.path + ".lock")
     }
 
+    /// The catalog's name as Lightroom shows it: the file name without `.lrcat`.
+    public static func name(_ catalog: URL) -> String {
+        catalog.deletingPathExtension().lastPathComponent
+    }
+
+    /// Where photos mostly taken in `year` belong. With one catalog per year that is the first
+    /// one whose name has the year, else the one Lightroom has open, else the first known.
+    public static func suggested(forYear year: Int, in catalogs: [URL],
+                                 isOpen: (URL) -> Bool = { LightroomCatalog.isOpen($0) }) -> URL? {
+        catalogs.first { name($0).contains(String(year)) } ?? catalogs.first(where: isOpen) ?? catalogs.first
+    }
+
     /// Makes the collection match `marks`: adds the marks not in `synced` yet whose photo is in
     /// this catalog, takes out the photos of synced marks that are gone. `synced` (mark key →
     /// image id, for this catalog) is updated in place. A photo removed from the collection
