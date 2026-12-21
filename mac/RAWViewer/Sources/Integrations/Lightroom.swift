@@ -35,4 +35,50 @@ public enum Lightroom {
         NSWorkspace.shared.open(files, withApplicationAt: app, configuration: configuration)
         return true
     }
+
+    public enum ImportResult: Equatable, Sendable {
+        case sent, notInstalled, stillRunning, catalogDidNotOpen
+    }
+
+    public static var runningApplication: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first
+    }
+
+    /// Imports `files` into `catalog`. Lightroom imports into the catalog it has open, so with
+    /// another one open it quits first (its own quit, backup prompt included) and starts again
+    /// with `catalog`. `onStatus` reports each wait; `afterQuit` runs once Lightroom is gone.
+    @MainActor
+    public static func open(files: [URL], in catalog: URL,
+                            onStatus: (String) -> Void,
+                            afterQuit: () async -> Void = {}) async -> ImportResult {
+        guard let app = applicationURL else { return .notInstalled }
+        let name = LightroomCatalog.name(catalog)
+        if let running = runningApplication {
+            if LightroomCatalog.isOpen(catalog) {
+                open(files: files)
+                return .sent
+            }
+            onStatus("Quitting Lightroom to open \(name)…")
+            running.terminate()
+            guard await waitUntil(seconds: 300, { running.isTerminated }) else { return .stillRunning }
+            await afterQuit()
+        }
+        onStatus("Opening \(name) in Lightroom…")
+        _ = try? await NSWorkspace.shared.open([catalog], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        guard await waitUntil(seconds: 180, { runningApplication != nil && LightroomCatalog.isOpen(catalog) }) else {
+            return .catalogDidNotOpen
+        }
+        open(files: files)
+        return .sent
+    }
+
+    @MainActor
+    private static func waitUntil(seconds: Double, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        return true
+    }
 }

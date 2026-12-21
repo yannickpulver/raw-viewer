@@ -47,7 +47,7 @@ struct AppCommands: Commands {
             Divider()
             Button(Self.title("Reveal in Finder", "O")) { library.revealInFinder() }
                 .disabled(!model.filesLoaded)
-            Button("Open All in Lightroom") { library.openInLightroom() }
+            Button("Open All in Lightroom…") { model.openInLightroom() }
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(!model.filesLoaded)
             Button("Export to DaVinci Resolve") { Task { await library.exportToResolve() } }
