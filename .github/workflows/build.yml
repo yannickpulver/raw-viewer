@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-latest
     permissions:
       contents: write
     outputs:
@@ -16,10 +16,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select Xcode
-        # The toolbar uses macOS 26 APIs behind `#available`, so the build needs the 26 SDK.
-        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
 
       - name: Install Tuist
         run: |
