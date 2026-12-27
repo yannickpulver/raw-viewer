@@ -68,6 +68,9 @@ public final class Library {
 
     public private(set) var isScanning = false
     public private(set) var scanProgressText: String?
+    /// The second half of a slow scan: the folder is open and usable, in the order of the file
+    /// dates, while the capture dates are still being read.
+    public private(set) var isReadingDates = false
     public private(set) var snackbar: SnackbarEvent?
     public var resolveStatus: String?
     /// Guard for spec 06 §6: a second export is refused while one runs.
@@ -95,7 +98,7 @@ public final class Library {
 
     // MARK: - Dependencies
 
-    private let scanner = FolderScanner()
+    private let scanner: FolderScanner
     private let ratingWriter = RatingWriter()
     private let recents: RecentFolders
     private let preferences: Preferences
@@ -111,6 +114,10 @@ public final class Library {
     /// Bumped on every `openFolder` / `closeFolder`; a scan task only mutates state while its
     /// own generation is still current, so a superseded scan can never write back.
     private var scanGeneration = 0
+    /// The file a folder opened on by default (not resumed) while its order was provisional.
+    @ObservationIgnored private var provisionalStart: URL?
+    /// What the grid shows, to load again when the final order moves other files there.
+    @ObservationIgnored private var lastGridRange: Range<Int>?
     private var writeChain: Task<Void, Never>?
     private var ratingsFullyLoaded = false
     private var pendingMoveSet: [URL] = []
@@ -173,8 +180,10 @@ public final class Library {
                 viewedStore: ViewedStore = .shared,
                 faceIndex: FaceIndex? = nil,
                 lightroomMarks: LightroomMarks = .shared,
+                scanner: FolderScanner = FolderScanner(),
                 lightroomCatalogs: (@Sendable () -> [URL])? = nil) {
         self.preferences = preferences
+        self.scanner = scanner
         self.recents = recents
         self.summaryStore = summaryStore
         self.picks = picks
@@ -254,8 +263,10 @@ public final class Library {
         // Spec 01 §10: an empty result changes nothing, so the previous folder (and its
         // `modeStates`, scheduler contents and shoot timer) has to survive until we know.
         let previousFolder = folder
+        let previousUnfinished = isReadingDates
         folder = url
         isScanning = true
+        isReadingDates = false
         scanProgressText = "Scanning folder..."
 
         scanTask = Task { [weak self] in
@@ -263,23 +274,36 @@ public final class Library {
             let scanner = self.scanner
             let result: ScanResult
             do {
-                result = try await scanner.scan(root: url) { fraction in
+                result = try await scanner.scan(root: url, progress: { fraction in
                     Task { @MainActor [weak self] in
-                        guard let self, generation == self.scanGeneration else { return }
+                        guard let self, generation == self.scanGeneration, self.isScanning else { return }
                         self.scanProgressText = "Sorting by date... \(Int(fraction * 100))%"
                     }
-                }
+                }, provisional: { partial in
+                    await MainActor.run { [weak self] in
+                        guard let self, generation == self.scanGeneration, !partial.isEmpty else { return }
+                        self.showFolder(partial, folder: url)
+                        self.isReadingDates = true
+                    }
+                })
             } catch {
                 guard generation == self.scanGeneration else { return }
                 self.isScanning = false
                 self.scanProgressText = nil
                 self.folder = previousFolder
                 self.shootTimerState = previousTimer
+                if previousUnfinished, let previousFolder { self.openFolder(previousFolder) }
                 return
             }
             guard !Task.isCancelled, generation == self.scanGeneration else { return }
+            if self.isReadingDates {
+                self.applyCaptureDates(result)
+                return
+            }
             self.finishScan(result, folder: url,
                             previousFolder: previousFolder, previousTimer: previousTimer)
+            // This scan replaced the one still reading the previous folder's dates.
+            if result.isEmpty, previousUnfinished, let previousFolder { self.openFolder(previousFolder) }
         }
     }
 
@@ -296,9 +320,47 @@ public final class Library {
             shootTimerState = previousTimer
             return
         }
+        showFolder(result, folder: url)
+    }
 
+    /// The capture dates of a folder already on screen have arrived: re-sorts every mode around
+    /// the current file. Images are kept by URL, so nothing is decoded again.
+    private func applyCaptureDates(_ result: ScanResult) {
+        isScanning = false
+        isReadingDates = false
+        scanProgressText = nil
+        let before = state
+        for mode in ViewMode.allCases {
+            guard var modeState = modeStates[mode] else { continue }
+            // Nobody has moved yet: the folder still opens on its first photo, not on the one
+            // the provisional order happened to put there.
+            let untouched = modeState.index == 0 && modeState.selectedURLs.count <= 1
+                && (mode != viewMode || modeState.currentFile?.url == provisionalStart)
+            modeState.allFiles = result.files(for: mode)
+            modeState.applyFilters(ratings: ratings, faceScores: faceIndex.scores, viewedBefore: viewedBefore)
+            if untouched {
+                modeState.index = 0
+                modeState.selectOnly(index: 0)
+            }
+            modeStates[mode] = modeState
+        }
+        provisionalStart = nil
+        // Marks are matched by capture time.
+        lightroomMarked = lightroomMarks.marked(in: result.files(for: .all))
+        ratingsRevision &+= 1
+        guard state.files != before.files || state.scenes != before.scenes else { return }
+        // The duel holds indices into the old order.
+        endDuel()
+        selectionRevision &+= 1
+        refreshPreloading()
+        if let lastGridRange, displayMode == .grid { gridVisibleRange(lastGridRange) }
+    }
+
+    /// Puts a scanned folder on screen, replacing the previous one.
+    private func showFolder(_ result: ScanResult, folder url: URL) {
         scheduler.closeFolder()
         endDuel()
+        lastGridRange = nil
         recents.add(url)
         ratings.removeAll()
         ratingsRevision &+= 1
@@ -340,7 +402,8 @@ public final class Library {
                 viewMode = result.video.count > result.jpeg.count ? .video : .jpeg
             }
         }
-        if let resume { restorePosition(key: resume.key, mode: resume.mode) }
+        let resumed = resume.map { restorePosition(key: $0.key, mode: $0.mode) } ?? false
+        provisionalStart = resumed ? nil : currentFile?.url
 
         startShootTimer(for: url)
         scheduler.reset(totalFileCount: files.count)
@@ -385,6 +448,7 @@ public final class Library {
         viewMode = .raw
         displayMode = .single
         isScanning = false
+        isReadingDates = false
         scanProgressText = nil
     }
 
@@ -580,6 +644,7 @@ public final class Library {
     }
 
     public func gridVisibleRange(_ range: Range<Int>) {
+        lastGridRange = range
         scheduler.gridVisibleRange(range, in: files,
                                    size: PreviewDecoder.gridThumbnailSize(forPixels: gridCellPixels))
     }
@@ -622,6 +687,11 @@ public final class Library {
         let target: MediaFile?
         if isCompareActive, focusedPane == .left { target = pinnedFile } else { target = currentFile }
         guard let target, target.kind != .video else { return }
+        // A mark is stored under the capture time, which is still a guess here.
+        guard !isReadingDates else {
+            post(SnackbarEvent(text: "Still reading capture dates, try again in a moment", durationMs: 2500))
+            return
+        }
         let frames = state.members(of: target)
         let mark = !lightroomMarked.contains(target.url)
         for frame in frames {
@@ -1354,15 +1424,16 @@ public final class Library {
 
     /// Opens `mode` on the file `key` names, when that mode still holds it; otherwise the
     /// folder starts at the beginning as before.
-    private func restorePosition(key: String, mode: ViewMode) {
+    private func restorePosition(key: String, mode: ViewMode) -> Bool {
         for candidate in [mode, viewMode] {
             guard let state = modeStates[candidate],
                   let index = state.files.firstIndex(where: { ViewedStore.key($0.url) == key }) else { continue }
             viewMode = candidate
             self.state.index = index
             self.state.selectOnly(index: index)
-            return
+            return true
         }
+        return false
     }
 
     // MARK: - Folder summary (empty-state dashboard)

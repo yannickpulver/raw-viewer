@@ -10,6 +10,8 @@ import ImageIO
 public struct PreviewDecoder: Sendable {
     /// Long-edge cap for the full preview. Spec 04 §1.
     public static let previewMaxPixelSize = 2560
+    /// First stage for a photo jumped to: half the decode time of the full preview.
+    public static let interimMaxPixelSize = 2048
     /// Filmstrip thumbnail size. Spec 04 §1.
     public static let filmstripThumbnailSize = 80
     /// Grid thumbnail size. Spec 04 §1.
@@ -29,12 +31,8 @@ public struct PreviewDecoder: Sendable {
     // MARK: - Previews
 
     /// Full-screen preview. `nil` for video (spec 01 §18: video has no still preview).
-    public func preview(url: URL, kind: MediaKind) -> CGImage? {
-        switch kind {
-        case .video: return nil
-        case .jpeg: return thumbnail(url: url, kind: .jpeg, maxPixelSize: Self.previewMaxPixelSize)
-        case .raw: return thumbnail(url: url, kind: .raw, maxPixelSize: Self.previewMaxPixelSize)
-        }
+    public func preview(url: URL, kind: MediaKind, maxPixelSize: Int = previewMaxPixelSize) -> CGImage? {
+        kind == .video ? nil : thumbnail(url: url, kind: kind, maxPixelSize: maxPixelSize)
     }
 
     /// True when the decoded RAW preview is an embedded thumbnail far smaller than the source,
@@ -88,6 +86,13 @@ public struct PreviewDecoder: Sendable {
     }
 
     // MARK: - Thumbnails
+
+    /// The filmstrip's thumbnail: the one the camera stored in the header (~160 px, under a
+    /// millisecond) when there is one, else a decode of the embedded preview.
+    public func filmstripThumbnail(url: URL, kind: MediaKind) -> CGImage? {
+        if kind != .video, let image = CameraHeader.read(url)?.thumbnailImage() { return image }
+        return thumbnail(url: url, kind: kind, maxPixelSize: Self.filmstripThumbnailSize)
+    }
 
     /// 80 px / 200 px thumbnails and previews share this one ImageIO call.
     /// RAW uses `FromImageIfAbsent` (the embedded preview, ~12–210 ms); JPEG must use

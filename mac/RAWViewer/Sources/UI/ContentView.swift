@@ -217,7 +217,7 @@ struct ContentView: View {
     @ViewBuilder
     private var centredOverlays: some View {
         ZStack {
-            if let text = library.scanProgressText, library.isScanning {
+            if let text = library.scanProgressText, library.isScanning, !library.isReadingDates {
                 ScanningLabel(text: text)
             }
             if let status = library.resolveStatus, !status.isEmpty {

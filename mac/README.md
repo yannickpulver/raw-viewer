@@ -21,7 +21,7 @@ RAWViewer/Sources/
   App/            placeholder SwiftUI entry point (UI agent owns this)
   Model/          MediaKind, MediaFile, Rating, ModeState, GridLayout, Library
   Scan/           FolderScanner, DateCache
-  Images/         PreviewDecoder, ByteLRUCache, DiskThumbnailCache, PreloadScheduler
+  Images/         PreviewDecoder, CameraHeader, ByteLRUCache, DiskThumbnailCache, PreloadScheduler
   Sidecar/        XMPSidecar, FinderTags, MoveRejected, RatingWriter
   Persistence/    AppPaths, Preferences, RecentFolders, ShootStats, FolderSummary
   Integrations/   (other agent)
@@ -47,6 +47,7 @@ scanning and sidecar I/O happens off the main thread.
 | `ratingFilter`, `folderFilter`, `excludedFolders` | active filters |
 | `rating(for: URL) -> Int`, `currentRating` | ratings; `0` when unknown |
 | `isScanning`, `scanProgressText` | "Scanning folder..." / "Sorting by date... 63%" |
+| `isReadingDates` | the folder is open in file-date order while a slow scan still reads capture dates |
 | `snackbar: SnackbarEvent?` | post-once event with `text` + `durationMs`; call `clearSnackbar()` |
 | `resolveStatus: String?` | Resolve export status |
 | `pinnedFile`, `focusedPane`, `isCompareActive` | compare mode |
@@ -105,7 +106,11 @@ preview arrival so `preview(for:)` participates in observation. Drive it through
 `startBackgroundSweep(from:in:)`, `stopBackgroundSweep()`, `reset(totalFileCount:)`,
 `closeFolder()`, `cancelAll()`.
 
-Concurrency: 1 current image, 6 nearby previews, 4 thumbnails, 1 full RAW develop.
+Concurrency: 1 current image, 6 nearby previews, 4 filmstrip thumbnails, 4 grid thumbnails,
+1 full RAW develop. A photo nobody could preload shows at 2048 px first, then at 2560 px.
+
+Capture date, exposure and the filmstrip thumbnail come from the file's first kilobytes
+(`CameraHeader`: JPEG, RAF, CR3 and TIFF-based RAWs); ImageIO is the fallback.
 
 ## Deliberate deviations from the Python app
 

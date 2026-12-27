@@ -60,10 +60,9 @@ public final class DiskThumbnailCache: @unchecked Sendable {
 
     @discardableResult
     public func set(_ image: CGImage, for url: URL, size: Int) -> Bool {
+        // An entry for the same file at an older mtime stays until `enforceSizeCap` evicts it as
+        // cold: finding it would mean listing the whole directory, 110 ms at 23,000 files.
         guard let mtime = mtime(of: url) else { return false }
-        // Drop any entry for the same (path, size) at a different mtime: it can never be hit
-        // again, so leaving it behind is pure cache bloat.
-        invalidate(url, size: size)
         let destination = directory.appendingPathComponent(filename(for: url, size: size, mtime: mtime))
         let temporary = directory.appendingPathComponent("tmp-\(UUID().uuidString).jpg")
 
@@ -85,14 +84,6 @@ public final class DiskThumbnailCache: @unchecked Sendable {
         } catch {
             try? FileManager.default.removeItem(at: temporary)
             return false
-        }
-    }
-
-    public func invalidate(_ url: URL, size: Int) {
-        let prefix = Self.key(path: url.path, size: size)
-        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
-        for entry in entries where entry.hasPrefix(prefix) {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(entry))
         }
     }
 
