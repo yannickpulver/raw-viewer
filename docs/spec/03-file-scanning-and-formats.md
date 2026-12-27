@@ -74,6 +74,12 @@ predicate. Only the RAW scan is given a progress callback by the viewer
 Each scan walks the tree independently, so opening a folder walks it three
 times.
 
+Mac app: one walk for all three lists. When reading the capture dates takes longer than 150 ms,
+the folder opens at once, sorted by the dates known so far and the mtime of the rest, and is
+re-sorted when all dates are in. The photo on screen stays; a folder nobody has moved in
+goes to its first photo. `P` (Lightroom mark) waits for the dates, since marks are stored by
+capture time.
+
 ---
 
 ## 4. Sort order

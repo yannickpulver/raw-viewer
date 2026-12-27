@@ -3,7 +3,8 @@ import Foundation
 
 /// Owns every decode task and every in-memory image. Spec 04 §7.
 ///
-/// Concurrency budget: 1 current image, 6 nearby previews, 4 thumbnails, 1 full develop.
+/// Concurrency budget: 1 current image, 6 nearby previews, 4 filmstrip thumbnails, 4 grid
+/// thumbnails, 1 full develop.
 /// Everything is a cancellable `Task` keyed by (url, size); `size == 0` means "full preview".
 @MainActor
 @Observable
@@ -49,6 +50,9 @@ public final class PreloadScheduler {
     private var taskIDs: [TaskKey: Int] = [:]
     private var nextTaskID = 0
     private var currentKey: TaskKey?
+    /// A smaller first look at the current photo, shown until its full preview lands. Kept out
+    /// of `previews`, which only ever holds finished ones.
+    private var interim: (url: URL, image: CGImage)?
     private var thumbAttempted: Set<URL> = []
     /// The tier each entry of `gridThumbs` was decoded at.
     private var gridThumbTiers: [URL: Int] = [:]
@@ -57,6 +61,9 @@ public final class PreloadScheduler {
 
     private let currentGate = AsyncSemaphore(value: 1)
     private let previewGate = AsyncSemaphore(value: 6)
+    /// The filmstrip has its own gate: its thumbnails are nearly free and double as the grid's
+    /// placeholders, so they must not queue behind the grid's decodes.
+    private let filmstripGate = AsyncSemaphore(value: 4)
     private let thumbGate = AsyncSemaphore(value: 4)
     private let developGate = AsyncSemaphore(value: 1)
 
@@ -73,7 +80,7 @@ public final class PreloadScheduler {
     /// refresh happens in `setCurrent(_:)`, which is the only read that means "in use now".
     public func preview(for url: URL) -> CGImage? {
         _ = previewRevision
-        return previews.peek(url)
+        return previews.peek(url) ?? (interim?.url == url ? interim?.image : nil)
     }
 
     public func hasPreview(_ url: URL) -> Bool {
@@ -150,6 +157,7 @@ public final class PreloadScheduler {
         tasks.removeAll()
         taskIDs.removeAll()
         currentKey = nil
+        interim = nil
     }
 
     // MARK: - Current image
@@ -161,11 +169,13 @@ public final class PreloadScheduler {
             // Clearing the current key matters: `preloadNearby` keeps whatever `currentKey`
             // points at alive, so a stale key would pin a preview that is no longer on screen.
             currentKey = nil
+            interim = nil
             return
         }
 
         let key = TaskKey(url: file.url, size: 0)
         currentKey = key
+        if interim?.url != file.url { interim = nil }
 
         guard !previews.contains(file.url) else {
             // Cache hit: this is the "in use now" read, so refresh LRU recency here.
@@ -178,7 +188,7 @@ public final class PreloadScheduler {
         if thumbs80[file.url] == nil {
             loadThumbnail(file, size: PreviewDecoder.filmstripThumbnailSize)
         }
-        schedulePreview(file, gate: currentGate, key: key)
+        schedulePreview(file, gate: currentGate, key: key, interimFirst: true)
     }
 
     // MARK: - Nearby previews
@@ -209,12 +219,22 @@ public final class PreloadScheduler {
         }
     }
 
-    private func schedulePreview(_ file: MediaFile, gate: AsyncSemaphore, key: TaskKey) {
+    /// `interimFirst` decodes a smaller version before the full one, so a photo nobody could
+    /// preload shows in about half the time.
+    private func schedulePreview(_ file: MediaFile, gate: AsyncSemaphore, key: TaskKey, interimFirst: Bool = false) {
         let decoder = self.decoder
         let id = newTaskID()
         let task = Task { [weak self] in
-            let image: CGImage? = await gate.withPermit {
+            let image: CGImage? = await gate.withPermit { [weak self] in
                 guard !Task.isCancelled else { return nil }
+                if interimFirst {
+                    let size = PreviewDecoder.interimMaxPixelSize
+                    guard let first = decoder.preview(url: file.url, kind: file.kind, maxPixelSize: size) else { return nil }
+                    // Smaller than asked for: that was every pixel there is.
+                    guard max(first.width, first.height) >= size else { return first }
+                    await self?.show(interim: first, for: file.url)
+                    guard !Task.isCancelled else { return nil }
+                }
                 return decoder.preview(url: file.url, kind: file.kind)
             }
             guard let self, !Task.isCancelled else { return }
@@ -248,7 +268,14 @@ public final class PreloadScheduler {
         store(task: task, key: key, id: id)
     }
 
+    private func show(interim image: CGImage, for url: URL) {
+        guard currentKey?.url == url, !previews.contains(url) else { return }
+        interim = (url, image)
+        previewRevision &+= 1
+    }
+
     private func store(preview image: CGImage, for url: URL) {
+        if interim?.url == url { interim = nil }
         previews.put(url, value: image, cost: image.width * image.height * 4)
         previewRevision &+= 1
         // Spec 04 §7: derive the filmstrip thumbnail from a landed preview when missing.
@@ -275,7 +302,13 @@ public final class PreloadScheduler {
         let first = max(0, range.lowerBound - 10)
         let last = min(files.count, range.upperBound + 10)
         guard first < last else { return }
+        // Decodes still queued for cells scrolled away would hold up the ones on screen.
+        let wanted = Set(files[first..<last].map(\.url))
+        for key in tasks.keys where PreviewDecoder.gridThumbnailSizes.contains(key.size) && !wanted.contains(key.url) {
+            cancelTask(key)
+        }
         for index in first..<last {
+            loadThumbnail(files[index], size: PreviewDecoder.filmstripThumbnailSize)
             loadThumbnail(files[index], size: size)
         }
         let margin = size >= 800 ? 30 : 100
@@ -302,7 +335,7 @@ public final class PreloadScheduler {
 
         let decoder = self.decoder
         let diskCache = self.diskCache
-        let gate = thumbGate
+        let gate = isGrid ? thumbGate : filmstripGate
         let wantsRating = size == PreviewDecoder.filmstripThumbnailSize
             || size == PreviewDecoder.gridThumbnailSize
             || (isGrid && gridThumbTiers[file.url] == nil)
@@ -313,7 +346,8 @@ public final class PreloadScheduler {
                 guard !Task.isCancelled else { return (nil, nil) }
                 var image = diskCache.get(file.url, size: size)
                 if image == nil {
-                    image = decoder.thumbnail(url: file.url, kind: file.kind, maxPixelSize: size)
+                    image = isGrid ? decoder.thumbnail(url: file.url, kind: file.kind, maxPixelSize: size)
+                        : decoder.filmstripThumbnail(url: file.url, kind: file.kind)
                     if let image { diskCache.set(image, for: file.url, size: size) }
                 }
                 let rating = wantsRating ? (XMPSidecar.read(file.url) ?? 0) : nil
@@ -356,8 +390,9 @@ public final class PreloadScheduler {
 
     // MARK: - Background sweep
 
-    /// Walks the whole list from `index`, 5 thumbnails per 100 ms, wrapping at the end and
-    /// stopping when it reaches its starting point again. Spec 04 §7.
+    /// Walks the whole list from `index`, 20 thumbnails per 100 ms, wrapping at the end and
+    /// stopping when it reaches its starting point again. Spec 04 §7. Waits while many decodes
+    /// are pending, so slow files never build a queue in front of the visible ones.
     public func startBackgroundSweep(from index: Int, in files: [MediaFile]) {
         stopBackgroundSweep()
         guard !files.isEmpty else { return }
@@ -367,7 +402,10 @@ public final class PreloadScheduler {
             var cursor = start
             var wrapped = false
             while !Task.isCancelled {
-                for _ in 0..<5 {
+                while let self, self.tasks.count > 40, !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 20_000_000)
+                }
+                for _ in 0..<20 {
                     if wrapped && cursor >= start { return }
                     guard let self else { return }
                     self.loadThumbnail(files[cursor], size: PreviewDecoder.filmstripThumbnailSize)
@@ -389,6 +427,11 @@ public final class PreloadScheduler {
 
     /// Test hook: number of live decode tasks.
     var liveTaskCount: Int { tasks.count }
+
+    /// Test hook: the files with a grid decode queued or running.
+    var liveGridURLs: Set<URL> {
+        Set(tasks.keys.filter { PreviewDecoder.gridThumbnailSizes.contains($0.size) }.map(\.url))
+    }
 
     /// Test hook: the file `setCurrent(_:)` last pointed at.
     var currentPreviewURL: URL? { currentKey?.url }

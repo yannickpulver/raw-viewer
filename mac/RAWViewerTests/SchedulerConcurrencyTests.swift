@@ -85,13 +85,13 @@ final class PreloadSchedulerTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
-    private func jpeg(_ name: String) throws -> MediaFile {
+    private func jpeg(_ name: String, side: Int = 32) throws -> MediaFile {
         let url = directory.appendingPathComponent(name)
-        let context = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+        let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         context.setFillColor(CGColor(red: 0.5, green: 0.2, blue: 0.8, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
         let image = context.makeImage()!
         let sink = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
         CGImageDestinationAddImage(sink, image, nil)
@@ -180,6 +180,31 @@ final class PreloadSchedulerTests: XCTestCase {
         try await settle()
         XCTAssertEqual(scheduler.gridThumbRevision, afterSmall + 1)
         XCTAssertEqual(scheduler.liveTaskCount, 0)
+    }
+
+    /// A photo jumped to shows at 2048 px first, then at the full preview size.
+    func testCurrentPhotoShowsASmallerPreviewFirst() async throws {
+        let file = try jpeg("large.jpg", side: 4000)
+        scheduler.setCurrent(file)
+        var widths: [Int] = []
+        for _ in 0..<5000 {
+            if let width = scheduler.preview(for: file.url)?.width, widths.last != width { widths.append(width) }
+            if widths.last == PreviewDecoder.previewMaxPixelSize { break }
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        XCTAssertEqual(widths, [PreviewDecoder.interimMaxPixelSize, PreviewDecoder.previewMaxPixelSize])
+        XCTAssertTrue(scheduler.hasPreview(file.url))
+    }
+
+    /// Scrolling on drops the decodes still waiting for the cells left behind.
+    func testGridDropsDecodesOfCellsScrolledAway() async throws {
+        var files: [MediaFile] = []
+        for index in 0..<200 { files.append(try jpeg("scroll-\(index).jpg")) }
+        scheduler.gridVisibleRange(0..<50, in: files, size: 800)
+        scheduler.gridVisibleRange(180..<200, in: files, size: 800)
+        XCTAssertEqual(scheduler.liveGridURLs, Set(files[170..<200].map(\.url)))
+        try await settle()
+        XCTAssertEqual(scheduler.gridThumbs.count, 30)
     }
 
     func testGridThumbnailTierCoversTheCell() {

@@ -174,7 +174,8 @@ public final class RemoteRating {
     static func id(_ folder: URL) -> String { folder.standardizedFileURL.path }
 
     private func isOpen(_ folder: URL) -> Bool {
-        guard let open = library.folder, !library.isScanning, library.hasLoadedFolder else { return false }
+        guard let open = library.folder, !library.isScanning || library.isReadingDates,
+              library.hasLoadedFolder else { return false }
         return Self.id(open) == Self.id(folder)
     }
 
@@ -203,6 +204,8 @@ public final class RemoteRating {
         var files: [MediaFile]
         var ratings: [URL: Int] = [:]
         var scanRoot = root
+        // The phone sorts by capture time, so it waits for the real one.
+        while library.isReadingDates { try? await Task.sleep(nanoseconds: 50_000_000) }
         let open = isOpen(root)
         if open, let openFolder = library.folder {
             await library.loadAllRatings()

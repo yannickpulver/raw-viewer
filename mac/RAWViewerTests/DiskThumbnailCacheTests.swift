@@ -66,11 +66,15 @@ final class DiskThumbnailCacheTests: XCTestCase {
         XCTAssertNil(cache.get(source, size: 80), "a changed source must miss the cache")
     }
 
-    func testInvalidateRemovesEntry() {
+    /// Saving must not get slower with the size of the cache: it once listed the whole directory
+    /// for every thumbnail. An entry of an older version is simply never hit again.
+    func testAChangedSourceGetsItsOwnEntry() throws {
         let source = makeSource("d.cr3")
-        XCTAssertTrue(cache.set(makeImage(), for: source, size: 80))
-        cache.invalidate(source, size: 80)
-        XCTAssertNil(cache.get(source, size: 80))
+        XCTAssertTrue(cache.set(makeImage(width: 16), for: source, size: 80))
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(120)], ofItemAtPath: source.path)
+        XCTAssertTrue(cache.set(makeImage(width: 32), for: source, size: 80))
+        XCTAssertEqual(cache.get(source, size: 80)?.width, 32)
     }
 
     func testMissingSourceIsAMiss() {

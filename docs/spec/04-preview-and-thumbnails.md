@@ -165,6 +165,10 @@ Note: RAW and JPEG thumbnails therefore go through JPEG decode → resize → JP
 encode → (disk) → JPEG decode. The generation-loss is invisible at 80 px but the
 round trip is wasteful.
 
+Mac app: the filmstrip thumbnail is the ~160 px one the camera stores in the file's header,
+turned upright and with its black bars cut off. Files without one are decoded as above. An
+app that crops a JPEG without updating the header thumbnail leaves the old picture there.
+
 ### Decoding a cached thumbnail
 
 `pixmap_from_jpeg_srgb(bytes)` (`preview.py:255`) decodes the JPEG, tags it
@@ -263,7 +267,8 @@ loaded.
 1. If the preview cache already holds this path, display it immediately.
 2. Otherwise, if an 80 px filmstrip thumbnail exists, display that as an instant
    low-resolution placeholder.
-3. Submit the real decode to `current_executor`.
+3. Submit the real decode to `current_executor`. Mac app: it decodes 2048 px first, which
+   shows in about half the time, then the full 2560 px.
 
 ### Filmstrip thumbnail loading
 
@@ -277,7 +282,7 @@ Three triggers:
 
 The background sweep starts at the current index, walks forward, wraps to 0 at
 the end, and stops when it comes back round to where it started
-(`viewer.py:1301`). It processes **5 indices per 100 ms tick**. It is restarted
+(`viewer.py:1301`). It processes **5 indices per 100 ms tick** (Mac app: 20, pausing while more than 40 decodes are pending). It is restarted
 from the new position on filmstrip clicks, after a filter change, after a mode
 switch and after a folder load; it is stopped on folder close and on window
 close.
@@ -294,6 +299,7 @@ duplicated but not lost.
 | Load range | visible first-10 through visible last+10 |
 | Eviction | any cached grid thumbnail whose index is more than 100 outside the load range is dropped |
 | Background sweep | none — grid thumbnails are only ever loaded for what is near the viewport |
+| Mac app | the filmstrip thumbnail loads first as a placeholder; decodes queued for cells scrolled away are dropped |
 
 This is what keeps a 200 px grid over a 3000-image folder bounded in memory.
 

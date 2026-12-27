@@ -75,8 +75,9 @@ struct LoadingBadge: View {
 
     var body: some View {
         let fraction = library.scheduler.progressFraction
-        if !library.files.isEmpty && fraction < 1 {
-            Text("Loading: \(Int(fraction * 100))%")
+        let dates = library.isReadingDates ? library.scanProgressText : nil
+        if !library.files.isEmpty, let text = dates ?? (fraction < 1 ? "Loading: \(Int(fraction * 100))%" : nil) {
+            Text(text)
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(Theme.dimText)
                 .padding(.horizontal, 10).padding(.vertical, 4)

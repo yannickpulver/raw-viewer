@@ -178,6 +178,32 @@ final class FolderScannerTests: XCTestCase {
         XCTAssertEqual(reported, reported.sorted())
     }
 
+    /// A slow scan hands out every file first, by file date, then returns the real order.
+    func testSlowScanDeliversAProvisionalResultOnce() async throws {
+        for index in 0..<40 {
+            // Capture order runs against the file dates.
+            let url = try writeJPEG(String(format: "IMG_%04d.jpg", index),
+                                    date: String(format: "2026:05:23 10:%02d:00", 39 - index))
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1_000_000_000 + Double(index))], ofItemAtPath: url.path)
+        }
+        let box = ResultBox()
+        let result = try await FolderScanner(provisionalDelay: 0).scan(root: root, provisional: { box.append($0) })
+        XCTAssertEqual(box.values.count, 1)
+        XCTAssertEqual(box.values.first?.jpeg.count, 40)
+        XCTAssertEqual(Set(box.values.first?.jpeg.map(\.url) ?? []), Set(result.jpeg.map(\.url)))
+        XCTAssertEqual(result.jpeg.first?.name, "IMG_0039.jpg")
+        let waiting = try XCTUnwrap(box.values.first).jpeg.filter { $0.captureDate.timeIntervalSince1970 < 1_100_000_000 }
+        XCTAssertFalse(waiting.isEmpty, "files without a date yet carry their file date")
+    }
+
+    func testFastScanSkipsTheProvisionalResult() async throws {
+        for index in 0..<8 { try writeJPEG("IMG_\(index).jpg") }
+        let box = ResultBox()
+        _ = try await FolderScanner(provisionalDelay: 60).scan(root: root, provisional: { box.append($0) })
+        XCTAssertTrue(box.values.isEmpty)
+    }
+
     /// Two identical runs produce identical ordering, even though the work is parallel.
     func testConcurrentScanIsDeterministic() async throws {
         for index in 0..<24 { try writeJPEG(String(format: "IMG_%04d.jpg", index)) }
@@ -198,6 +224,21 @@ final class ProgressBox: @unchecked Sendable {
     }
 
     var values: [Double] {
+        lock.lock(); defer { lock.unlock() }
+        return storage
+    }
+}
+
+final class ResultBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [ScanResult] = []
+
+    func append(_ value: ScanResult) {
+        lock.lock(); defer { lock.unlock() }
+        storage.append(value)
+    }
+
+    var values: [ScanResult] {
         lock.lock(); defer { lock.unlock() }
         return storage
     }
