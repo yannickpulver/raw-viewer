@@ -23,18 +23,7 @@ struct LaunchRecents: View {
         let folders = library.recentFolders
 
         VStack(alignment: .leading, spacing: 0) {
-            let years = model.years.isEmpty ? YearPreviews.years() : model.years.map(\.name)
-            if !years.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Years").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 4)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], alignment: .leading, spacing: 6) {
-                        ForEach(years, id: \.self) { year in
-                            Button(year) { model.openYear(year) }.help("Every photo of \(year)")
-                        }
-                    }
-                }
-                .padding(.bottom, 18)
-            }
+            LaunchYears(model: model)
             if folders.isEmpty {
                 firstLaunch
             } else {
@@ -103,12 +92,86 @@ struct LaunchRecents: View {
 
     private func open(_ folder: URL) {
         guard RecentFolders.isReachable(folder) else {
-            library.post(SnackbarEvent(text: "Connect \(RecentFolders.driveName(folder)) to open this folder",
+            library.post(SnackbarEvent(text: RecentFolders.isDriveConnected(folder) ? "This folder was moved or deleted"
+                                           : "Connect \(RecentFolders.driveName(folder)) to open this folder",
                                        durationMs: 2500))
             revision &+= 1
             return
         }
         library.openFolder(folder)
+    }
+}
+
+/// The years of Lightroom's catalogs: a tile for each one with previews, the others in a menu.
+private struct LaunchYears: View {
+    let model: AppModel
+
+    var body: some View {
+        let ready = YearPreviews.years()
+        let others = model.years.map(\.name).filter { !ready.contains($0) }
+        if !ready.isEmpty || !others.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Years").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 4)
+                    Spacer()
+                    if !others.isEmpty {
+                        Menu(ready.isEmpty ? "Open Year" : "More Years") {
+                            ForEach(others, id: \.self) { year in Button(year) { model.openYear(year) } }
+                        }
+                        .fixedSize()
+                        .help("Years without previews yet")
+                    }
+                }
+                if !ready.isEmpty {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: min(4, max(3, ready.count))), spacing: 6) {
+                        ForEach(ready, id: \.self) { year in
+                            YearTile(name: year, cover: model.yearCovers[year]) { model.openYear(year) }
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 26)
+        }
+    }
+}
+
+private struct YearTile: View {
+    let name: String
+    let cover: YearCover?
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.chromeCornerRadius, style: .continuous)
+        Button(action: open) {
+            Color.white.opacity(0.06)
+                .frame(height: 92)
+                .overlay {
+                    if let image = cover?.image {
+                        Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill)
+                            .scaleEffect(hovering ? 1.04 : 1)
+                            .transition(.opacity)
+                    }
+                }
+                .overlay { LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom) }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(name).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                        Text(cover.map { "\($0.count.formatted()) photos" } ?? " ")
+                            .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                    }
+                    .padding(.horizontal, 9).padding(.bottom, 7)
+                }
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(hovering ? 0.35 : 0.1), lineWidth: Theme.chromeStrokeWidth))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(.easeOut(duration: 0.2), value: cover?.image != nil)
+        .pointingHandCursor()
+        .help("Every photo of \(name)")
     }
 }
 
@@ -138,13 +201,21 @@ struct RecentFolderCard: View {
                     .saturation(reachable ? 1 : 0.2)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text(folder.lastPathComponent)
+                        let title = RecentFolders.title(of: folder)
+                        Text(title.name)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(reachable ? .primary : .secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        if let date = title.date {
+                            Text(date, format: .dateTime.day().month(.abbreviated).year())
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundStyle(.tertiary)
+                                .fixedSize()
+                        }
                         Spacer(minLength: 0)
-                        DriveLabel(name: RecentFolders.driveName(folder), reachable: reachable)
+                        DriveLabel(name: RecentFolders.driveName(folder), reachable: reachable,
+                                   isGone: !reachable && RecentFolders.isDriveConnected(folder))
                     }
                     progressLine
                         .opacity(reachable ? 1 : 0.6)
@@ -175,7 +246,7 @@ struct RecentFolderCard: View {
         }
         .onHover { hovering = $0 }
         .pointingHandCursor()
-        .help(reachable ? folder.path : "Connect \(RecentFolders.driveName(folder)) to open \(folder.path)")
+        .help(reachable ? folder.path : RecentFolders.isDriveConnected(folder) ? "\(folder.path) was moved or deleted" : "Connect \(RecentFolders.driveName(folder)) to open \(folder.path)")
         .contextMenu {
             Button("Remove from Recents", action: remove)
         }
@@ -244,14 +315,16 @@ private struct PicksStrip: View {
 private struct DriveLabel: View {
     let name: String
     let reachable: Bool
+    /// The drive is there, the folder is not.
+    let isGone: Bool
 
     var body: some View {
-        Label(reachable ? name : "\(name) · offline",
-              systemImage: !reachable ? "externaldrive.badge.xmark"
+        Label(reachable ? name : isGone ? "Moved or deleted" : "\(name) · offline",
+              systemImage: isGone ? "questionmark.folder" : !reachable ? "externaldrive.badge.xmark"
                   : name == "This Mac" ? "laptopcomputer" : "externaldrive")
             .labelStyle(.titleAndIcon)
             .font(.system(size: 10.5))
-            .foregroundStyle(reachable ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.amberBorder))
+            .foregroundStyle(reachable || isGone ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.amberBorder))
             .lineLimit(1)
             .fixedSize()
     }

@@ -66,6 +66,8 @@ public final class AppModel {
     private(set) var year: YearModel?
     /// The years in Lightroom's catalogs, for the launch screen.
     private(set) var years: [YearCatalog.Year] = []
+    /// The tiles of the years with previews, by year.
+    private(set) var yearCovers: [String: YearCover] = [:]
     /// Previews being made. Goes on when the year is closed.
     private(set) var yearBuilder: YearBuilder?
 
@@ -81,6 +83,11 @@ public final class AppModel {
                 found += years
                 self.years = YearCatalog.largest(found)
             }
+        }
+        for name in YearPreviews.years() {
+            let year = years.first { $0.name == name }, known = yearCovers[name]
+            let cover = await Task.detached(priority: .userInitiated) { YearCover.load(name, year: year, known: known) }.value
+            if let cover { yearCovers[name] = cover }
         }
     }
 

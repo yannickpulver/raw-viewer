@@ -21,7 +21,7 @@ Or grab the latest build from the [Releases](https://github.com/yannickpulver/ra
 - Sidebar (`I`) with the photo info (histogram, exposure, camera and lens), clickable stars, faces, filters with rating counts and sort order
 - Pinch-to-zoom, two-finger swipe navigation
 - Filter by minimum rating
-- Start screen: recent shoots with their best photos, how much is rated, and which drive they are on, even while it is unplugged
+- Start screen: a picture tile for each year, recent shoots with their best photos, how much is rated, and which drive they are on, even while it is unplugged
 - Face detection (optional, switched on the start screen; local, Apple Vision): boxes on the photo, face crops with closed-eye markers in the sidebar, click a face to zoom in
 - Sort oldest first, newest first, or by best faces (most sharp, open-eyed faces first)
 - Video mode (MOV/MP4 playback)

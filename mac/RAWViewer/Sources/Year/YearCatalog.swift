@@ -96,6 +96,21 @@ enum YearCatalog {
         return best.values.sorted { $0.name > $1.name }
     }
 
+    /// The photo that stands for a year on the start screen: the newest of the best rated ones that
+    /// has a preview and is wide enough for a tile.
+    static func cover(of year: Year, previews: [Int: Double]) -> Int? {
+        let rows = try? read(year.catalog) {
+            try $0.query("SELECT id_local FROM Adobe_images WHERE rating > 0 AND captureTime LIKE ? ORDER BY rating DESC, captureTime DESC",
+                         [year.name + "-%"])
+        }
+        return cover((rows ?? []).compactMap { int($0[0]) }, previews: previews)
+    }
+
+    static func cover(_ best: [Int], previews: [Int: Double]) -> Int? {
+        func isWide(_ id: Int) -> Bool { previews[id].map { (1.2...2).contains($0) } ?? false }
+        return best.first(where: isWide) ?? previews.keys.sorted(by: >).first(where: isWide) ?? previews.keys.max()
+    }
+
     // MARK: - Photos
 
     /// - Parameter previews: the stored preview sizes by photo id.

@@ -47,6 +47,23 @@ public final class RecentFolders {
             && isDirectory.boolValue
     }
 
+    /// Whether the folder's drive is there. A folder that is still missing was moved or deleted.
+    public static func isDriveConnected(_ folder: URL) -> Bool {
+        let parts = folder.standardizedFileURL.pathComponents
+        return parts.count <= 2 || parts[1] != "Volumes" || FileManager.default.fileExists(atPath: "/Volumes/\(parts[2])")
+    }
+
+    /// "2026.12.27 - Birds" is "Birds" from 27 December 2026. A name without a date, or with
+    /// nothing but a date, stays whole.
+    public static func title(of folder: URL) -> (name: String, date: Date?) {
+        let whole = folder.lastPathComponent
+        guard let match = whole.wholeMatch(of: /(\d{4})[.\-_ ]?(\d{2})[.\-_ ]?(\d{2})[\s\-–_]+(\S.*)/),
+              let year = Int(match.1), let month = Int(match.2), let day = Int(match.3) else { return (whole, nil) }
+        let parts = DateComponents(calendar: Calendar(identifier: .gregorian), year: year, month: month, day: day)
+        guard parts.isValidDate, let date = parts.date else { return (whole, nil) }
+        return (String(match.4), date)
+    }
+
     /// The drive a folder lives on, read from its path so it also works while the drive is
     /// unplugged: `/Volumes/Samsung T7/…` is "Samsung T7", anything else "This Mac".
     public static func driveName(_ folder: URL) -> String {
