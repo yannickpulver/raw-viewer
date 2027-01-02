@@ -73,6 +73,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         model.remote.startIfEnabled()
 
+        // `--year=2026` opens that year.
+        if let year = CommandLine.arguments.first(where: { $0.hasPrefix("--year=") }) {
+            model.openYear(String(year.dropFirst("--year=".count)))
+            openInitialWindowIfSuppressed()
+        }
+
         // A folder path as the first CLI argument opens exactly like the UI would.
         let arguments = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if let path = arguments.first {

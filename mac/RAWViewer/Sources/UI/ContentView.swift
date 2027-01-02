@@ -15,40 +15,46 @@ struct ContentView: View {
         let thumbRevision = scheduler.thumbs80.count &+ scheduler.gridThumbRevision &+ scheduler.previewRevision
         let showFilmstrip = !files.isEmpty && library.filmstripVisible && library.displayMode != .grid
 
-        VStack(spacing: 0) {
-            // The sidebar sits beside the image area only; the filmstrip below keeps the full width.
-            HStack(spacing: 0) {
-                ZStack {
-                    // Only the image area runs under the transparent toolbar; the overlays stay
-                    // inside the safe area so nothing of theirs can hide behind a toolbar item.
-                    contentArea
-                        .ignoresSafeArea(edges: .top)
-                    overlays
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if library.folder != nil && library.showSidebar {
-                    Sidebar(model: model)
-                } else if showsLaunchScreen {
-                    SessionPanel(model: model)
-                }
-            }
+        Group {
+            if let year = model.year {
+                YearView(model: model, year: year)
+            } else {
+                VStack(spacing: 0) {
+                    // The sidebar sits beside the image area only; the filmstrip below keeps the full width.
+                    HStack(spacing: 0) {
+                        ZStack {
+                            // Only the image area runs under the transparent toolbar; the overlays stay
+                            // inside the safe area so nothing of theirs can hide behind a toolbar item.
+                            contentArea
+                                .ignoresSafeArea(edges: .top)
+                            overlays
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if library.folder != nil && library.showSidebar {
+                            Sidebar(model: model)
+                        } else if showsLaunchScreen {
+                            SessionPanel(model: model)
+                        }
+                    }
 
-            if showFilmstrip {
-                FilmstripView(
-                    model: FilmstripModel(files: files, index: index, ratings: ratings,
-                                          scenes: library.scenes,
-                                          thumbRevision: thumbRevision,
-                                          ratingsRevision: library.ratingsRevision,
-                                          isSelected: { library.isSelected(index: $0) },
-                                          selectionRevision: library.selectionRevision,
-                                          selectedURLs: { library.selectedFiles.map(\.url) },
-                                          thumb: { scheduler.thumb80(for: $0) },
-                                          stackSize: { library.collapsedStackSize($0) },
-                                          isMarkedForLightroom: { library.isMarkedForLightroom($0) }),
-                    onClick: { index, modifiers in library.click(index: index, modifiers: modifiers) },
-                    onVisibleRange: { library.filmstripVisibleRange($0) })
-                .frame(height: Theme.filmstripHeight)
-                .background(Theme.stripArea)
+                    if showFilmstrip {
+                        FilmstripView(
+                            model: FilmstripModel(files: files, index: index, ratings: ratings,
+                                                  scenes: library.scenes,
+                                                  thumbRevision: thumbRevision,
+                                                  ratingsRevision: library.ratingsRevision,
+                                                  isSelected: { library.isSelected(index: $0) },
+                                                  selectionRevision: library.selectionRevision,
+                                                  selectedURLs: { library.selectedFiles.map(\.url) },
+                                                  thumb: { scheduler.thumb80(for: $0) },
+                                                  stackSize: { library.collapsedStackSize($0) },
+                                                  isMarkedForLightroom: { library.isMarkedForLightroom($0) }),
+                            onClick: { index, modifiers in library.click(index: index, modifiers: modifiers) },
+                            onVisibleRange: { library.filmstripVisibleRange($0) })
+                        .frame(height: Theme.filmstripHeight)
+                        .background(Theme.stripArea)
+                    }
+                }
             }
         }
         .background(Theme.windowBackground.ignoresSafeArea())
@@ -57,7 +63,7 @@ struct ContentView: View {
         // Spec 01 §1: the toolbar floats over the photo, so it gets no background of its own.
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // The title stays hidden in the window, but Mission Control and the Window menu use it.
-        .navigationTitle(library.windowTitle)
+        .navigationTitle(model.year?.year ?? library.windowTitle)
         // The window is always black, so the chrome's system materials and controls are
         // pinned to the dark appearance regardless of the system setting.
         .colorScheme(.dark)
@@ -71,7 +77,7 @@ struct ContentView: View {
             if new == .grid { model.video.pause() }
         }
         .onChange(of: library.folder) { _, new in
-            if new == nil { model.video.stop() }
+            if new == nil { model.video.stop() } else { model.closeYear() }
         }
         .task(id: library.snackbar?.id) {
             guard let event = library.snackbar else { return }

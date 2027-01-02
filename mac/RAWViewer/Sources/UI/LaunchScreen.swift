@@ -23,6 +23,18 @@ struct LaunchRecents: View {
         let folders = library.recentFolders
 
         VStack(alignment: .leading, spacing: 0) {
+            let years = model.years.isEmpty ? YearPreviews.years() : model.years.map(\.name)
+            if !years.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Years").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 4)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], alignment: .leading, spacing: 6) {
+                        ForEach(years, id: \.self) { year in
+                            Button(year) { model.openYear(year) }.help("Every photo of \(year)")
+                        }
+                    }
+                }
+                .padding(.bottom, 18)
+            }
             if folders.isEmpty {
                 firstLaunch
             } else {
@@ -62,6 +74,7 @@ struct LaunchRecents: View {
         .padding(.bottom, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { library.reloadFolderSummaries() }
+        .task { await model.findYears() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             revision &+= 1
         }

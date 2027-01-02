@@ -46,7 +46,7 @@ public final class AppModel {
         let resolved: Library
         if let library {
             resolved = library
-        } else if hostsTests {
+        } else if hostsTests || AppPaths.isolatedSupportDirectory != nil {
             resolved = Library()
         } else {
             resolved = Library(lightroomCatalogs: { LightroomCatalog.knownCatalogURLs() })
@@ -59,6 +59,69 @@ public final class AppModel {
     /// The current file is a video: in MOV mode, or a clip inside ALL.
     var showsVideo: Bool { library.currentFile?.kind == .video }
     var isGrid: Bool { library.displayMode == .grid }
+
+    // MARK: - Year
+
+    /// The year on screen, instead of a folder.
+    private(set) var year: YearModel?
+    /// The years in Lightroom's catalogs, for the launch screen.
+    private(set) var years: [YearCatalog.Year] = []
+    /// Previews being made. Goes on when the year is closed.
+    private(set) var yearBuilder: YearBuilder?
+
+    /// Each catalog on its own: one in a protected folder waits for the macOS permission dialog,
+    /// and the others must not wait with it.
+    func findYears() async {
+        await withTaskGroup(of: [YearCatalog.Year].self) { group in
+            for catalog in LightroomCatalog.knownCatalogURLs() {
+                group.addTask(priority: .userInitiated) { YearCatalog.years(in: [catalog]) }
+            }
+            var found: [YearCatalog.Year] = []
+            for await years in group {
+                found += years
+                self.years = YearCatalog.largest(found)
+            }
+        }
+    }
+
+    func openYear(_ name: String) {
+        library.closeFolder()
+        let year = YearModel(year: name) { [weak self] saved, marked in
+            guard let self else { return }
+            let collection = "\u{201C}\(LightroomMarks.collectionName)\u{201D}"
+            self.library.post(SnackbarEvent(text: saved ? "\(marked ? "Marked" : "Unmarked") for Lightroom \(collection)"
+                                                        : "Failed to save the Lightroom mark", durationMs: saved ? 1500 : 4000))
+            if saved { self.library.lightroomSync?.sync(.mark) }
+        }
+        self.year = year
+        Task {
+            await year.load(catalog: years.first { $0.name == name }?.catalog
+                            ?? LightroomCatalog.suggested(forYear: Int(name) ?? 0, in: LightroomCatalog.knownCatalogURLs()))
+        }
+    }
+
+    func closeYear() { year = nil }
+
+    func createPreviews(of name: String, photos: [YearPhoto], lightroom: LightroomPreviews) {
+        guard yearBuilder == nil, !photos.isEmpty else { return }
+        let builder = YearBuilder(year: name)
+        yearBuilder = builder
+        Task {
+            // A year that starts empty fills up while it is made.
+            let refresh = Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(20))
+                    if !Task.isCancelled, let year, year.year == name, !year.isLarge { await year.reload(replaced: false) }
+                }
+            }
+            await builder.build(photos, previews: YearPreviews(year: name), lightroom: lightroom)
+            refresh.cancel()
+            yearBuilder = nil
+            if let year, year.year == name { await year.reload(replaced: true) }
+            let failed = builder.failed == 0 ? "" : ", \(builder.failed.formatted()) photos not found"
+            library.post(SnackbarEvent(text: "\((builder.done - builder.failed).formatted()) previews of \(name) created\(failed)", durationMs: 4000))
+        }
+    }
 
     // MARK: - Folder opening
 
@@ -115,6 +178,10 @@ public final class AppModel {
     func escape() {
         if showHelp { showHelp = false; return }
         if showStats { showStats = false; return }
+        if let year {
+            if year.isLarge { year.closeLarge() } else { closeYear() }
+            return
+        }
         if library.closeQuickPreview() { return }
         if library.clearMultiSelection() { return }
         if library.displayMode == .duel { library.toggleDuel(); return }
@@ -236,6 +303,7 @@ public final class AppModel {
         // Escape's overlay / multi-selection / grid / compare / folder ladder runs before the
         // grid-mode refusal below, which would otherwise swallow it via KeyCode.escape.
         if key == KeyCode.escape { escape(); return true }
+        if let year, year.handleKey(keyCode: key, characters: characters, bare: bare) { return true }
 
         // Mac app addition: in the duel the arrows choose and ⌘Z undoes. Rating keys and X
         // rest, so a stray key cannot rate a frame behind the duel's back.

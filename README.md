@@ -34,6 +34,7 @@ Or grab the latest build from the [Releases](https://github.com/yannickpulver/ra
 - Rate on your phone: the app serves a page over [Tailscale](https://tailscale.com); open it on any device in your tailnet, pick a recent folder and swipe through it (start screen or Settings → Rate on Phone)
 - DaVinci Resolve export with rating metadata
 - Lightroom collection: `P` marks a photo as one to post or edit later; whenever Lightroom Classic is closed, the app writes every marked photo into the collection `raw-viewer` of your catalog (with a daily backup), also after the shoot moved and was imported later
+- Year view: every photo of a year from your Lightroom catalogs on one wall, also while the drives are not connected. Shows Lightroom's stars and edits, filters by both, and `P` marks photos as above. The app makes its own small previews for it (about 70 KB per photo); you choose which folders
 - Auto-updates: new releases are offered in the app and installed with one click
 
 ## Development

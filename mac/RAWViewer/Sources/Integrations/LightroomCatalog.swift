@@ -201,6 +201,9 @@ public enum LightroomCatalog {
                     case SQLITE_INTEGER: return Int(sqlite3_column_int64(statement, column))
                     case SQLITE_FLOAT: return sqlite3_column_double(statement, column)
                     case SQLITE_TEXT: return String(cString: sqlite3_column_text(statement, column))
+                    case SQLITE_BLOB:
+                        guard let bytes = sqlite3_column_blob(statement, column) else { return nil }
+                        return Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, column)))
                     default: return nil
                     }
                 })
