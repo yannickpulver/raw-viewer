@@ -67,20 +67,29 @@ public final class LightroomMarks: @unchecked Sendable {
         return loaded()[Self.mark(for: file).key] != nil
     }
 
+    /// Re-reads the file: another program may have added marks.
     public var all: [Mark] {
         lock.lock()
         defer { lock.unlock() }
-        return loaded().values.sorted { ($0.captureTime, $0.name) < ($1.captureTime, $1.name) }
+        let current = Self.read(file)
+        marks = current
+        return current.values.sorted { ($0.captureTime, $0.name) < ($1.captureTime, $1.name) }
     }
 
     /// Adds or removes the marks and writes the file. Returns `false` when the write failed.
     @discardableResult
     public func set(_ files: [MediaFile], marked: Bool) -> Bool {
+        set(files.map(Self.mark(for:)), marked: marked)
+    }
+
+    /// Starts from the file, not from what was read earlier, so marks another program added in
+    /// the meantime stay.
+    @discardableResult
+    public func set(_ changed: [Mark], marked: Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        var current = loaded()
-        for file in files {
-            let mark = Self.mark(for: file)
+        var current = Self.read(file)
+        for mark in changed {
             current[mark.key] = marked ? mark : nil
         }
         marks = current

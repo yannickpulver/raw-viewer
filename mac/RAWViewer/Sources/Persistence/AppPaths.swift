@@ -10,7 +10,18 @@ public enum AppPaths {
         return base.appendingPathComponent(bundleIdentifier, isDirectory: true)
     }
 
+    /// `RAWVIEWER_SUPPORT=<folder>` in Debug: try something without touching the real marks. The
+    /// Lightroom sync is off then (`AppModel`).
+    static let isolatedSupportDirectory: URL? = {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["RAWVIEWER_SUPPORT"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        #else
+        return nil
+        #endif
+    }()
+
     public static var applicationSupportDirectory: URL {
+        if let isolatedSupportDirectory { return isolatedSupportDirectory }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("RAW Viewer", isDirectory: true)
@@ -23,6 +34,8 @@ public enum AppPaths {
     public static var folderSummariesFile: URL { applicationSupportDirectory.appendingPathComponent("folder_summaries.json") }
     public static var picksDirectory: URL { applicationSupportDirectory.appendingPathComponent("picks", isDirectory: true) }
     public static var viewedDirectory: URL { applicationSupportDirectory.appendingPathComponent("viewed", isDirectory: true) }
+    /// Stored previews of whole years, see `YearPreviews`.
+    static var yearPreviewsDirectory: URL { applicationSupportDirectory.appendingPathComponent("year-previews", isDirectory: true) }
     /// The `P` marks, written into the Lightroom catalog by `LightroomSync`.
     public static var lightroomMarksFile: URL { applicationSupportDirectory.appendingPathComponent("lightroom-marks.tsv") }
 

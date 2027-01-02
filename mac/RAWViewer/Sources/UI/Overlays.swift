@@ -13,7 +13,17 @@ struct MainToolbar: ToolbarContent {
     var library: Library { model.library }
 
     var body: some ToolbarContent {
-        if library.folder != nil {
+        if let year = model.year {
+            ToolbarItem(placement: .navigation) {
+                Button { model.escape() } label: { Label("Back", systemImage: "chevron.left") }
+                    .help("Back (Esc)")
+            }
+            ToolbarItem(placement: .navigation) {
+                Text(year.isLoading ? year.year : year.missingCount == 0 ? "\(year.year) · \(year.photos.count.formatted()) photos"
+                     : "\(year.year) · \(year.photos.count.formatted()) photos, \(year.missingCount.formatted()) without a preview")
+                    .font(.system(size: 13, weight: .medium)).fixedSize().padding(.horizontal, 6)
+            }
+        } else if library.folder != nil {
             // Same ladder as `Esc`: duel / compare → single → grid → back to the dashboard.
             ToolbarItem(placement: .navigation) {
                 Button { model.escape() } label: {
