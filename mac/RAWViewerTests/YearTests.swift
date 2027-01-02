@@ -90,6 +90,26 @@ final class YearCatalogFolderTests: XCTestCase {
         XCTAssertEqual(YearCatalog.shoot("/V/2026.02 - X100/").name, "2026.02 - X100")
     }
 
+    func testTheCoverIsTheBestRatedWidePhotoWithAPreview() {
+        let previews = [1: 1.5, 2: 0.67, 3: 1.5, 4: 3.2]
+        XCTAssertEqual(YearCatalog.cover([9, 2, 4, 1, 3], previews: previews), 1)
+        XCTAssertEqual(YearCatalog.cover([], previews: previews), 3)
+        XCTAssertEqual(YearCatalog.cover([], previews: [2: 0.67]), 2)
+        XCTAssertNil(YearCatalog.cover([9], previews: [:]))
+    }
+
+    func testAFolderNameIsSplitIntoNameAndDate() {
+        func title(_ name: String) -> (name: String, date: Date?) { RecentFolders.title(of: URL(fileURLWithPath: "/x/\(name)")) }
+        XCTAssertEqual(title("2026.12.27 - Birds").name, "Birds")
+        XCTAssertEqual(title("2026.12.27 - Birds").date.map { Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: $0) },
+                       DateComponents(year: 2026, month: 12, day: 27))
+        XCTAssertEqual(title("20200627 - Wedding").name, "Wedding")
+        for whole in ["Birds", "2026.12.27", "2026.13.40 - Odd", "2026 - Best of"] {
+            XCTAssertEqual(title(whole).name, whole)
+            XCTAssertNil(title(whole).date)
+        }
+    }
+
     func testAYearComesFromTheCatalogWithMostOfIt() {
         func year(_ name: String, _ catalog: String, _ count: Int) -> YearCatalog.Year { .init(name: name, catalog: URL(fileURLWithPath: catalog), count: count) }
         let years = YearCatalog.largest([year("2026", "/a", 8000), year("2026", "/b", 46000), year("2025", "/a", 49000), year("1904", "/a", 400), year("2021", "/b", 3)])

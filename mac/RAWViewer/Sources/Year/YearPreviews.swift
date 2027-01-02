@@ -27,7 +27,7 @@ struct YearPreviews: Sendable {
     }
 
     let folder: URL
-    private var metaFile: URL { folder.appendingPathComponent("meta.json") }
+    fileprivate var metaFile: URL { folder.appendingPathComponent("meta.json") }
 
     static func years(in root: URL = AppPaths.yearPreviewsDirectory) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
@@ -116,5 +116,23 @@ struct YearPreviews: Sendable {
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()
+    }
+}
+
+/// What a year's tile on the start screen shows.
+struct YearCover: @unchecked Sendable {
+    let image: CGImage?
+    let count: Int
+    /// When the previews last changed, so an unchanged year is not read again.
+    let changed: Date?
+
+    /// `nil` when `known` is still right.
+    static func load(_ name: String, year: YearCatalog.Year?, known: YearCover?) -> YearCover? {
+        let previews = YearPreviews(year: name)
+        let changed = (try? FileManager.default.attributesOfItem(atPath: previews.metaFile.path))?[.modificationDate] as? Date
+        if let known, known.changed == changed { return nil }
+        let aspects = previews.aspects()
+        let id = year.map { YearCatalog.cover(of: $0, previews: aspects) } ?? YearCatalog.cover([], previews: aspects)
+        return YearCover(image: id.flatMap { previews.thumbnail($0, edge: YearPreviews.smallEdge) }, count: aspects.count, changed: changed)
     }
 }

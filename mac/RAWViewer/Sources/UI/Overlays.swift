@@ -18,10 +18,12 @@ struct MainToolbar: ToolbarContent {
                 Button { model.escape() } label: { Label("Back", systemImage: "chevron.left") }
                     .help("Back (Esc)")
             }
-            ToolbarItem(placement: .navigation) {
-                Text(year.isLoading ? year.year : year.missingCount == 0 ? "\(year.year) · \(year.photos.count.formatted()) photos"
-                     : "\(year.year) · \(year.photos.count.formatted()) photos, \(year.missingCount.formatted()) without a preview")
-                    .font(.system(size: 13, weight: .medium)).fixedSize().padding(.horizontal, 6)
+            // Plain text beside the button, not inside its glass.
+            if #available(macOS 26, *) {
+                ToolbarItem(placement: .navigation) { title(of: year) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .navigation) { title(of: year) }
             }
         } else if library.folder != nil {
             // Same ladder as `Esc`: duel / compare → single → grid → back to the dashboard.
@@ -49,6 +51,12 @@ struct MainToolbar: ToolbarContent {
                 ToolbarItem { sidebarToggle }
             }
         }
+    }
+
+    private func title(of year: YearModel) -> some View {
+        Text(year.isLoading ? year.year : year.missingCount == 0 ? "\(year.year) · \(year.photos.count.formatted()) photos"
+             : "\(year.year) · \(year.photos.count.formatted()) photos, \(year.missingCount.formatted()) without a preview")
+            .font(.system(size: 13, weight: .medium)).fixedSize().padding(.horizontal, 6)
     }
 
     private var sidebarToggle: some View {
